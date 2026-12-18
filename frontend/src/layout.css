@@ -1,0 +1,81 @@
+/* ===== APP SHELL LAYOUT ===== */
+
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg-base);
+}
+
+/* The area to the right of the sidebar */
+.main-layout {
+  flex: 1;
+  min-width: 0;
+  margin-left: var(--sidebar-width, 260px);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  transition: margin-left var(--transition-slow);
+}
+
+/* When the sidebar is collapsed */
+.sidebar--collapsed ~ .main-layout {
+  margin-left: var(--sidebar-collapsed, 68px);
+}
+
+/* Main scrollable content area */
+.main-content {
+  flex: 1;
+  padding: calc(var(--topbar-height, 60px) + 24px) 28px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  max-width: 1600px;
+  width: 100%;
+}
+
+/* Global error banner */
+.global-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  color: var(--error-text, #fca5a5);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+/* ===== APP.CSS OVERRIDE — clear old styles ===== */
+/* The App.css is now unused; its replacement is index.css + layout.css + pages.css */
+
+/* Background subtle radial glow */
+.app-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 60% 40% at 20% 0%, rgba(59, 130, 246, 0.04) 0%, transparent 70%),
+    radial-gradient(ellipse 40% 60% at 80% 100%, rgba(168, 85, 247, 0.03) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.main-layout,
+.sidebar {
+  position: relative;
+  z-index: 1;
+}
+
+/* ===== MOBILE ===== */
+@media (max-width: 768px) {
+  .main-layout {
+    margin-left: 0;
+  }
+
+  .main-content {
+    padding: calc(var(--topbar-height, 60px) + 16px) 16px 24px;
+  }
+}

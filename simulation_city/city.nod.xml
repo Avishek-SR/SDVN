@@ -1,0 +1,32 @@
+<nodes>
+    <node id="n_0_0" x="0.00" y="0.00" type="priority"/>
+    <node id="n_0_1" x="0.00" y="180.00" type="priority"/>
+    <node id="n_0_2" x="0.00" y="380.00" type="priority"/>
+    <node id="n_0_3" x="0.00" y="580.00" type="priority"/>
+    <node id="n_0_4" x="0.00" y="760.00" type="priority"/>
+    <node id="n_1_0" x="220.00" y="0.00" type="priority"/>
+    <node id="n_1_1" x="220.00" y="180.00" type="traffic_light"/>
+    <node id="n_1_2" x="220.00" y="380.00" type="traffic_light"/>
+    <node id="n_1_3" x="220.00" y="580.00" type="traffic_light"/>
+    <node id="n_1_4" x="220.00" y="760.00" type="priority"/>
+    <node id="n_2_0" x="440.00" y="0.00" type="priority"/>
+    <node id="n_2_1" x="440.00" y="180.00" type="traffic_light"/>
+    <node id="n_2_2" x="440.00" y="380.00" type="traffic_light"/>
+    <node id="n_2_3" x="440.00" y="580.00" type="traffic_light"/>
+    <node id="n_2_4" x="440.00" y="760.00" type="priority"/>
+    <node id="n_3_0" x="680.00" y="0.00" type="priority"/>
+    <node id="n_3_1" x="680.00" y="180.00" type="traffic_light"/>
+    <node id="n_3_2" x="680.00" y="380.00" type="traffic_light"/>
+    <node id="n_3_3" x="680.00" y="580.00" type="traffic_light"/>
+    <node id="n_3_4" x="680.00" y="760.00" type="priority"/>
+    <node id="n_4_0" x="900.00" y="0.00" type="priority"/>
+    <node id="n_4_1" x="900.00" y="180.00" type="traffic_light"/>
+    <node id="n_4_2" x="900.00" y="380.00" type="traffic_light"/>
+    <node id="n_4_3" x="900.00" y="580.00" type="traffic_light"/>
+    <node id="n_4_4" x="900.00" y="760.00" type="priority"/>
+    <node id="n_5_0" x="1120.00" y="0.00" type="priority"/>
+    <node id="n_5_1" x="1120.00" y="180.00" type="priority"/>
+    <node id="n_5_2" x="1120.00" y="380.00" type="priority"/>
+    <node id="n_5_3" x="1120.00" y="580.00" type="priority"/>
+    <node id="n_5_4" x="1120.00" y="760.00" type="priority"/>
+</nodes>

@@ -1,0 +1,462 @@
+/* ===== MAP PAGE SPECIFIC STYLES ===== */
+
+/* SVG Map wrapper – allows overlay of zoom controls */
+.svg-map-wrapper {
+  position: relative;
+  width: 100%;
+  min-height: 480px;
+  background: #f5f3ee; /* Google Maps light background */
+  overflow: hidden;
+}
+
+/* Google Maps light style SVG */
+.svg-map-wrapper .map-svg {
+  display: block;
+  width: 100%;
+  user-select: none;
+  background: #f5f3ee;
+}
+
+/* Zoom controls overlay */
+.map-zoom-controls {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 100;
+}
+
+.zoom-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: white;
+  border: 1px solid #d1d5db;
+  color: #374151;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.18);
+  transition: background 0.15s, box-shadow 0.15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.zoom-btn:hover {
+  background: #f3f4f6;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.22);
+}
+
+/* Leaflet container */
+#leaflet-map {
+  min-height: 480px;
+  width: 100%;
+}
+
+/* Leaflet tooltip custom */
+.leaflet-tooltip {
+  font-family: "Inter", sans-serif !important;
+  font-size: 12px !important;
+  padding: 5px 10px !important;
+  border-radius: 6px !important;
+  border: none !important;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.18) !important;
+}
+
+/* Map footer right section */
+.map-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.map-type-tag {
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 3px 9px;
+}
+
+/* Car icon in legend */
+.map-legend__car {
+  display: inline-block;
+  width: 10px;
+  height: 14px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+/* Geo badge in description */
+.geo-badge {
+  color: var(--accent-blue);
+  font-weight: 500;
+}
+
+/* Override map-footer to handle right section properly */
+.map-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* ===== DIGITAL TWIN REPLICA CANVAS & VIEW SWITCHER ===== */
+.map-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.map-view-switcher {
+  display: inline-flex;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 3px;
+  gap: 3px;
+}
+
+.map-view-btn {
+  padding: 6px 12px;
+  border-radius: calc(var(--radius-md) - 2px);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.map-view-btn:hover {
+  color: var(--text-primary);
+}
+
+.map-view-btn--active {
+  background: var(--accent-blue);
+  color: #ffffff;
+}
+
+.twin-split-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border);
+}
+
+@media (max-width: 1080px) {
+  .twin-split-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.twin-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  min-height: 500px;
+}
+
+.twin-pane__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  background: rgba(8, 16, 30, 0.92);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  color: var(--text-muted);
+}
+
+.twin-pane__bar strong {
+  color: var(--text-primary);
+}
+
+.twin-pane__bar--virtual strong {
+  color: #38bdf8;
+}
+
+.twin-canvas-wrap {
+  position: relative;
+  width: 100%;
+  flex: 1;
+  min-height: 500px;
+  background: #060e1c;
+  overflow: hidden;
+}
+
+.twin-canvas-wrap .map-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 500px;
+  user-select: none;
+  background: #060e1c;
+}
+
+.twin-hud {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.twin-hud__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(9, 18, 34, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-family: "JetBrains Mono", monospace;
+}
+
+.twin-hud__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+}
+
+.twin-layer-bar {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.twin-layer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(9, 18, 34, 0.88);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.twin-layer-chip--on {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e2e8f0;
+  background: rgba(14, 165, 233, 0.18);
+}
+
+.twin-zoom-btn {
+  background: rgba(12, 22, 40, 0.92);
+  border: 1px solid var(--border);
+  color: #e2e8f0;
+}
+
+.twin-zoom-btn:hover {
+  background: #172844;
+}
+
+/* ===== TESLA 3D AUTOPILOT / FSD TWIN VIEW ===== */
+.tesla3d-wrap {
+  position: relative;
+  width: 100%;
+  min-height: 540px;
+  height: 560px;
+  background: #060b16;
+  overflow: hidden;
+}
+
+.tesla3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+.tesla3d-canvas:active {
+  cursor: grabbing;
+}
+
+.tesla3d-hud {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 20;
+  width: 245px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(7, 14, 28, 0.84);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tesla3d-speed-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  padding-bottom: 8px;
+}
+
+.tesla3d-gear {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: rgba(6, 182, 212, 0.18);
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  color: #22d3ee;
+  font-weight: 800;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tesla3d-speed-val {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.tesla3d-speed-val strong {
+  font-size: 30px;
+  line-height: 1;
+  font-weight: 800;
+  color: #f8fafc;
+  font-family: "JetBrains Mono", monospace;
+}
+
+.tesla3d-speed-val small {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.tesla3d-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tesla3d-meta > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tesla3d-meta span {
+  font-size: 9.5px;
+  letter-spacing: 0.7px;
+  color: #64748b;
+  font-weight: 700;
+}
+
+.tesla3d-meta strong {
+  font-size: 11.5px;
+  color: #e2e8f0;
+  word-break: break-all;
+}
+
+.tesla3d-select {
+  background: #0f1b31;
+  color: #e2e8f0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-family: "JetBrains Mono", monospace;
+}
+
+.tesla3d-controls {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Light (White) Theme overrides for Twin & Tesla HUDs */
+:root[data-theme="light"] .twin-pane__bar {
+  background: rgba(248, 250, 252, 0.95);
+}
+
+:root[data-theme="light"] .twin-pane__bar--virtual strong {
+  color: #0284c7;
+}
+
+:root[data-theme="light"] .twin-canvas-wrap,
+:root[data-theme="light"] .twin-canvas-wrap .map-svg,
+:root[data-theme="light"] .tesla3d-wrap {
+  background: #f1f5f9;
+}
+
+:root[data-theme="light"] .twin-hud__badge,
+:root[data-theme="light"] .twin-layer-chip {
+  background: rgba(255, 255, 255, 0.92);
+  color: #334155;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] .twin-layer-chip--on {
+  background: rgba(37, 99, 235, 0.12);
+  border-color: rgba(37, 99, 235, 0.45);
+  color: #1d4ed8;
+}
+
+:root[data-theme="light"] .twin-zoom-btn {
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .twin-zoom-btn:hover {
+  background: #e2e8f0;
+}
+
+:root[data-theme="light"] .tesla3d-hud {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(14, 165, 233, 0.35);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="light"] .tesla3d-speed-val strong,
+:root[data-theme="light"] .tesla3d-meta strong {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .tesla3d-gear {
+  background: rgba(14, 165, 233, 0.14);
+  color: #0284c7;
+}
+
+:root[data-theme="light"] .tesla3d-select {
+  background: #f8fafc;
+  color: #0f172a;
+}

@@ -1,0 +1,38 @@
+{
+  "baseline_sdn_off": {
+    "scenario": "city",
+    "sim_seconds": 120,
+    "sdn_enabled": false,
+    "arrived_vehicles": 5,
+    "avg_speed_mps": 9.39,
+    "avg_stopped_pct": 23.9,
+    "avg_pdr": 0.6674,
+    "avg_etx": 2.8373,
+    "avg_delay_ms": 73.8188,
+    "avg_jitter_ms": 11.7595,
+    "avg_throughput_mbps": 2.6207,
+    "avg_route_stability": 0.6605,
+    "signal_green_extends": 0,
+    "signal_early_switches": 0,
+    "last_step_flow_rules": 80,
+    "last_step_dqn_reroutes": 23
+  },
+  "sdvn_full_stack": {
+    "scenario": "city",
+    "sim_seconds": 120,
+    "sdn_enabled": true,
+    "arrived_vehicles": 7,
+    "avg_speed_mps": 9.598,
+    "avg_stopped_pct": 19.38,
+    "avg_pdr": 0.6724,
+    "avg_etx": 2.7682,
+    "avg_delay_ms": 71.3457,
+    "avg_jitter_ms": 10.5166,
+    "avg_throughput_mbps": 2.6388,
+    "avg_route_stability": 0.6554,
+    "signal_green_extends": 0,
+    "signal_early_switches": 9,
+    "last_step_flow_rules": 50,
+    "last_step_dqn_reroutes": 25
+  }
+}

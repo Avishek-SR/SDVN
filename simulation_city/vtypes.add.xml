@@ -1,0 +1,6 @@
+<additional>
+    <vType id="car" accel="2.8" decel="4.5" sigma="0.4" length="4.5" minGap="2.2" maxSpeed="15.5" guiShape="passenger" color="226,232,240"/>
+    <vType id="suv" accel="2.5" decel="4.2" sigma="0.4" length="4.9" minGap="2.4" maxSpeed="14.5" guiShape="passenger/wagon" color="148,163,184"/>
+    <vType id="bus" accel="1.6" decel="3.5" sigma="0.3" length="10.0" minGap="3.0" maxSpeed="11.5" guiShape="bus" color="56,189,248"/>
+    <vType id="ev" accel="3.4" decel="4.8" sigma="0.2" length="4.7" minGap="2.0" maxSpeed="16.5" guiShape="passenger/sedan" color="34,211,238"/>
+</additional>
