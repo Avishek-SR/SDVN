@@ -11,7 +11,8 @@ import {
   Circle,
 } from "react-leaflet";
 import L from "leaflet";
-import TeslaTwin3D from "../components/TeslaTwin3D";
+import PerspectiveTwin3D from "../components/PerspectiveTwin3D";
+import VehicleTwinPanel from "../components/VehicleTwinPanel";
 import "./pages.css";
 import "./MapPage.css";
 
@@ -643,36 +644,73 @@ function DigitalTwinCanvas({
               );
             })}
 
-          {/* 3. Live V2V & V2I Wireless Links Colored by HMM State */}
+          {/* 3. Live V2V & V2I Wireless Links (highlighting ONCOMING & CROSSING V2V) */}
           {showLinks &&
-            (qosLinks ?? []).map((link) => {
-              const a = nodeCoords[link.src_id];
-              const b = nodeCoords[link.dst_id];
-              if (!a || !b) return null;
-              const hmmState = link.hmm?.current_state ?? "GOOD";
-              const color = HMM_COLORS[hmmState] ?? "#3b82f6";
-              return (
-                <line
-                  key={link.link_id}
-                  x1={mapX(a.x)}
-                  y1={mapY(a.y)}
-                  x2={mapX(b.x)}
-                  y2={mapY(b.y)}
-                  stroke={color}
-                  strokeWidth={(link.link_type === "V2I" ? 1.5 : 1.1) * strokeScale}
-                  strokeOpacity={hmmState === "CRITICAL" ? 0.9 : 0.55}
-                  strokeDasharray={
-                    hmmState === "DEGRADING" || hmmState === "CRITICAL"
-                      ? `${3 * strokeScale} ${3 * strokeScale}`
-                      : undefined
-                  }
-                >
-                  <title>
-                    {link.link_id} ({link.link_type}) · HMM: {hmmState} · PDR {(link.pdr * 100).toFixed(0)}% · ETX {link.etx}
-                  </title>
-                </line>
-              );
-            })}
+            [...(qosLinks ?? [])]
+              .sort((u, v) => {
+                const rank = (lk) => {
+                  const selTouch = selected && (lk.src_id === selected.vehicle_id || lk.dst_id === selected.vehicle_id);
+                  if (lk.interaction_type === "ONCOMING" && selTouch) return 4;
+                  if (selTouch) return 3;
+                  if (lk.interaction_type === "ONCOMING") return 2;
+                  if (lk.interaction_type === "CROSSING") return 1;
+                  return 0;
+                };
+                return rank(u) - rank(v);
+              })
+              .map((link) => {
+                const a = nodeCoords[link.src_id];
+                const b = nodeCoords[link.dst_id];
+                if (!a || !b) return null;
+                const hmmState = link.hmm?.current_state ?? "GOOD";
+                const isOncoming = link.interaction_type === "ONCOMING";
+                const isCrossing = link.interaction_type === "CROSSING";
+                const touchesSel =
+                  selected && (link.src_id === selected.vehicle_id || link.dst_id === selected.vehicle_id);
+                const color = isOncoming
+                  ? "#fb923c"
+                  : isCrossing
+                  ? "#eab308"
+                  : HMM_COLORS[hmmState] ?? "#3b82f6";
+                const etaLabel =
+                  link.time_to_pass_s != null ? ` · ETA ${Number(link.time_to_pass_s).toFixed(1)}s` : "";
+                return (
+                  <line
+                    key={link.link_id}
+                    x1={mapX(a.x)}
+                    y1={mapY(a.y)}
+                    x2={mapX(b.x)}
+                    y2={mapY(b.y)}
+                    stroke={color}
+                    strokeWidth={
+                      (isOncoming
+                        ? touchesSel
+                          ? 2.8
+                          : 1.7
+                        : isCrossing
+                        ? touchesSel
+                          ? 2.2
+                          : 1.3
+                        : link.link_type === "V2I"
+                        ? 1.5
+                        : 1.0) * strokeScale
+                    }
+                    strokeOpacity={touchesSel || isOncoming ? 0.92 : hmmState === "CRITICAL" ? 0.85 : 0.5}
+                    strokeDasharray={
+                      isOncoming
+                        ? `${4.5 * strokeScale} ${3 * strokeScale}`
+                        : isCrossing || hmmState === "DEGRADING" || hmmState === "CRITICAL"
+                        ? `${3 * strokeScale} ${3 * strokeScale}`
+                        : undefined
+                    }
+                  >
+                    <title>
+                      {link.link_id} ({link.link_type} · {link.interaction_type ?? "V2X"}) · Dist {link.distance_m}m
+                      {etaLabel} · HMM: {hmmState} · PDR {(link.pdr * 100).toFixed(0)}% · ETX {link.etx}
+                    </title>
+                  </line>
+                );
+              })}
 
           {/* 4. Active OpenFlow / DQN Verified Multi-Hop Routing Paths */}
           {showRoutes &&
@@ -699,35 +737,42 @@ function DigitalTwinCanvas({
               );
             })}
 
-          {/* 5. LSTM Future Ghost Vehicles (t+5s predictions) */}
+          {/* 5. LSTM Future Ghost Vehicles (anchored relative offsets t+1..5s) */}
           {showGhosts &&
             vehicles.map((v) => {
               const m = mobById[v.vehicle_id];
               if (!m?.pred_5s) return null;
-              const x0 = mapX(v.x);
-              const y0 = mapY(v.y);
-              const x5 = mapX(m.pred_5s.x);
-              const y5 = mapY(m.pred_5s.y);
+              const anchorPt = (p) => ({
+                x: typeof p.dx === "number" ? v.x + p.dx : p.x,
+                y: typeof p.dy === "number" ? v.y + p.dy : p.y,
+              });
+              const steps = [m.pred_1s, m.pred_2s, m.pred_3s, m.pred_4s, m.pred_5s].filter(Boolean).map(anchorPt);
+              const tip = steps[steps.length - 1];
+              const x5 = mapX(tip.x);
+              const y5 = mapY(tip.y);
+              const polyPts = [`${mapX(v.x)},${mapY(v.y)}`, ...steps.map((pt) => `${mapX(pt.x)},${mapY(pt.y)}`)].join(" ");
               const isSel = selected?.vehicle_id === v.vehicle_id;
               return (
                 <g key={`ghost-${v.vehicle_id}`}>
-                  <line
-                    x1={x0}
-                    y1={y0}
-                    x2={x5}
-                    y2={y5}
+                  <polyline
+                    points={polyPts}
+                    fill="none"
                     stroke="#06b6d4"
-                    strokeWidth={(isSel ? 2.2 : 1.1) * strokeScale}
+                    strokeWidth={(isSel ? 2.4 : 1.1) * strokeScale}
                     strokeDasharray={`${3 * strokeScale} ${2.5 * strokeScale}`}
                     strokeOpacity={isSel ? 0.95 : 0.6}
                   />
-                  {isSel && m.pred_1s && m.pred_3s && (
-                    <>
-                      <circle cx={mapX(m.pred_1s.x)} cy={mapY(m.pred_1s.y)} r={2.4 * strokeScale} fill="#22d3ee" />
-                      <circle cx={mapX(m.pred_3s.x)} cy={mapY(m.pred_3s.y)} r={2.8 * strokeScale} fill="#22d3ee" />
-                    </>
-                  )}
-                  <g transform={`translate(${x5},${y5}) rotate(${v.angle ?? 0})`} opacity={isSel ? 0.9 : 0.52}>
+                  {isSel &&
+                    steps.slice(0, -1).map((pt, idx) => (
+                      <circle
+                        key={`ms-${idx}`}
+                        cx={mapX(pt.x)}
+                        cy={mapY(pt.y)}
+                        r={(2.1 + idx * 0.25) * strokeScale}
+                        fill="#22d3ee"
+                      />
+                    ))}
+                  <g transform={`translate(${x5},${y5}) rotate(${v.angle ?? 0})`} opacity={isSel ? 0.95 : 0.55}>
                     <rect
                       x={-3.8 * strokeScale}
                       y={-6.2 * strokeScale}
@@ -832,6 +877,7 @@ export default function MapPage({
   mobilityGeoTrajectories,
   sdnFlows,
   trafficLights = [],
+  apiUrl = "http://127.0.0.1:8000",
   theme = "dark",
 }) {
   const [geoVehicles, setGeoVehicles] = useState([]);
@@ -839,8 +885,8 @@ export default function MapPage({
   const [xyRsus, setXyRsus] = useState([]);
   const hasGeo = network?.has_geo === true && !!network?.geo_center;
 
-  // 'tesla3d' | 'split' | 'twin' | 'street'
-  const [viewMode, setViewMode] = useState("tesla3d");
+  // 'perspective3d' | 'split' | 'twin' | 'street'
+  const [viewMode, setViewMode] = useState("perspective3d");
   const [showRsuCircles, setShowRsuCircles] = useState(false);
   const activeMode =
     !hasGeo && (viewMode === "split" || viewMode === "street") ? "twin" : viewMode;
@@ -852,7 +898,7 @@ export default function MapPage({
     let alive = true;
     const poll = async () => {
       try {
-        const res = await fetch("http://127.0.0.1:8000/api/vehicles/geo");
+        const res = await fetch(`${apiUrl}/api/vehicles/geo`);
         if (!res.ok) return;
         const data = await res.json();
         if (alive) {
@@ -868,20 +914,20 @@ export default function MapPage({
       alive = false;
       clearInterval(t);
     };
-  }, [needsGeo, network?.scenario]);
+  }, [needsGeo, network?.scenario, apiUrl]);
 
   // Fetch RSUs in XY space (for Digital Twin Canvas) and geo space (for Street Map)
   useEffect(() => {
     let alive = true;
     const fetchRSUs = async () => {
       try {
-        const xyRes = await fetch("http://127.0.0.1:8000/api/twin/roadside-units");
+        const xyRes = await fetch(`${apiUrl}/api/twin/roadside-units`);
         if (xyRes.ok && alive) {
           const xyData = await xyRes.json();
           setXyRsus(xyData.units ?? []);
         }
         if (needsGeo) {
-          const geoRes = await fetch("http://127.0.0.1:8000/api/twin/roadside-units/geo");
+          const geoRes = await fetch(`${apiUrl}/api/twin/roadside-units/geo`);
           if (geoRes.ok && alive) {
             const geoData = await geoRes.json();
             setGeoRsus((geoData.units ?? []).filter((u) => u.has_geo && u.lat && u.lon));
@@ -897,7 +943,7 @@ export default function MapPage({
       alive = false;
       clearInterval(t);
     };
-  }, [needsGeo, network?.scenario]);
+  }, [needsGeo, network?.scenario, apiUrl]);
 
   const effectiveGeoVehicles = needsGeo ? geoVehicles : [];
 
@@ -927,10 +973,10 @@ export default function MapPage({
           )}
           <div className="map-view-switcher" role="group" aria-label="Map view mode">
             <button
-              className={`map-view-btn${activeMode === "tesla3d" ? " map-view-btn--active" : ""}`}
-              onClick={() => setViewMode("tesla3d")}
+              className={`map-view-btn${activeMode === "perspective3d" ? " map-view-btn--active" : ""}`}
+              onClick={() => setViewMode("perspective3d")}
             >
-              Tesla 3D View
+              3D Perspective
             </button>
             {hasGeo && (
               <button
@@ -967,8 +1013,8 @@ export default function MapPage({
               <h3>No active vehicles</h3>
               <p>Start the simulation to synchronize the Digital Twin virtual replica.</p>
             </div>
-          ) : activeMode === "tesla3d" ? (
-            <TeslaTwin3D
+          ) : activeMode === "perspective3d" ? (
+            <PerspectiveTwin3D
               network={network}
               vehicles={vehicles}
               roadMetrics={roadMetrics}
@@ -1076,13 +1122,19 @@ export default function MapPage({
               <span className="map-legend__car" style={{ background: "#06b6d4" }} /> LSTM t+5s Ghost
             </span>
             <span className="map-legend__item">
+              <span className="map-legend__car" style={{ background: "#fb923c" }} /> Oncoming V2V
+            </span>
+            <span className="map-legend__item">
+              <span className="map-legend__car" style={{ background: "#eab308" }} /> Crossing V2V
+            </span>
+            <span className="map-legend__item">
               <span className="map-legend__car" style={{ background: "#a855f7" }} /> OpenFlow Path
             </span>
           </div>
           <div className="map-footer-right">
             <span className="map-type-tag">
-              {activeMode === "tesla3d"
-                ? "Tesla 3D Autopilot View"
+              {activeMode === "perspective3d"
+                ? "3D Perspective Twin (Painter's Z-Sort)"
                 : activeMode === "split"
                 ? "Split: OSM + Twin"
                 : activeMode === "street"
@@ -1094,62 +1146,14 @@ export default function MapPage({
         </div>
       </div>
 
-      {/* Selected vehicle details */}
+      {/* Complete Per-Vehicle Digital Twin Inspector */}
       {selected && (
-        <div className="panel">
-          <div className="panel__head">
-            <div className="vehicle-badge">
-              <span className="vehicle-badge__icon">
-                <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18">
-                  <path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.85 7h10.29l1.08 3.11H5.77L6.85 7zM19 17H5v-5h14v5z"/>
-                  <circle cx="7.5" cy="14.5" r="1.5"/>
-                  <circle cx="16.5" cy="14.5" r="1.5"/>
-                </svg>
-              </span>
-              <div>
-                <h2 className="panel__title">{selected.vehicle_id}</h2>
-                <p className="panel__sub">{selected.road_id}</p>
-              </div>
-            </div>
-            <button className="btn-ghost btn-sm" onClick={() => onSelect(null)}>
-              ✕ Deselect
-            </button>
-          </div>
-          <div className="details-grid">
-            <div className="detail-item">
-              <span>Speed</span>
-              <strong className="mono">{selected.speed} m/s</strong>
-            </div>
-            <div className="detail-item">
-              <span>Acceleration</span>
-              <strong className="mono">{selected.acceleration} m/s²</strong>
-            </div>
-            <div className="detail-item">
-              <span>Position X</span>
-              <strong className="mono">{selected.x}</strong>
-            </div>
-            <div className="detail-item">
-              <span>Position Y</span>
-              <strong className="mono">{selected.y}</strong>
-            </div>
-            <div className="detail-item">
-              <span>Road ID</span>
-              <strong className="mono">{selected.road_id}</strong>
-            </div>
-            <div className="detail-item">
-              <span>Lane ID</span>
-              <strong className="mono">{selected.lane_id}</strong>
-            </div>
-            <div className="detail-item">
-              <span>Angle</span>
-              <strong className="mono">{selected.angle}°</strong>
-            </div>
-            <div className="detail-item">
-              <span>Vehicle Class</span>
-              <strong className="mono">{(selected.vehicle_type ?? "car").toUpperCase()}</strong>
-            </div>
-          </div>
-        </div>
+        <VehicleTwinPanel
+          vehicle={selected}
+          onClose={() => onSelect(null)}
+          apiUrl={apiUrl}
+          theme={theme}
+        />
       )}
     </div>
   );

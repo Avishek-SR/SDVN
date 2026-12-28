@@ -38,6 +38,8 @@ try:
     from src.twin_verifier import TwinRouteVerifier
     from src.dqn_router import DQNRouteSelector, train_and_benchmark_dqn
     from src.sdn_controller import SDNFlowController
+    from src.security_monitor import ZeroTrustBeaconMonitor
+    from src.scalability_profiler import ScalabilityProfiler
 except ImportError:
     from qos_pipeline import QoSPipeline, rotate_csv_if_needed, save_link_qos_history
     from hmm_predictor import (
@@ -54,6 +56,8 @@ except ImportError:
     from twin_verifier import TwinRouteVerifier
     from dqn_router import DQNRouteSelector, train_and_benchmark_dqn
     from sdn_controller import SDNFlowController
+    from security_monitor import ZeroTrustBeaconMonitor
+    from scalability_profiler import ScalabilityProfiler
 
 
 # --------------------------------------------------
@@ -101,6 +105,7 @@ HMM_MODEL_FILE = MODELS_DIR / "hmm_link_model.json"
 LSTM_MODEL_FILE = MODELS_DIR / "lstm_mobility_model.json"
 DQN_MODEL_FILE = MODELS_DIR / "dqn_router_model.json"
 BENCHMARK_FILE = RESULTS_DIR / "sdvn_benchmark.json"
+SCALABILITY_BENCHMARK_FILE = RESULTS_DIR / "scalability_benchmark.json"
 SNAPSHOT_HISTORY_LIMIT = 120
 RSU_COUNT = 10
 RSU_COVERAGE_RADIUS_METERS = 350.0
@@ -286,6 +291,8 @@ if DQN_MODEL_FILE.is_file():
 else:
     dqn_router = DQNRouteSelector()
 sdn_flow_controller = SDNFlowController()
+security_monitor = ZeroTrustBeaconMonitor()
+scalability_profiler = ScalabilityProfiler(window=120)
 
 DEFAULT_DQN_ROUTING = {
     "vehicles_routed": 0,
@@ -381,6 +388,7 @@ twin = {
     "route_verification": dict(DEFAULT_ROUTE_VERIFICATION),
     "dqn_routing": dict(DEFAULT_DQN_ROUTING),
     "sdn_flows": sdn_flow_controller.get_state(),
+    "security_summary": security_monitor.get_summary(),
     "version": 0,
     "last_snapshot_at": None,
     "last_sync_at": None,
@@ -701,6 +709,7 @@ def collect_vehicle_states(connection):
     """
     global _last_ml_sim_time
 
+    t_collect_start = time.perf_counter()
     simulation_time = connection.simulation.getTime()
 
     vehicle_ids = connection.vehicle.getIDList()
@@ -848,41 +857,99 @@ def collect_vehicle_states(connection):
 
     with state_lock:
         configured_units = [dict(unit) for unit in twin["roadside_units"]]
+        prev_mob_preds = dict(twin.get("mobility_predictions", {}))
     observed_units, roadside_summary = observe_roadside_units(
         configured_units, current_vehicles, timestamp
     )
+    scalability_profiler.track_handovers(simulation_time, observed_units)
+    scalability_profiler.record_collect((time.perf_counter() - t_collect_start) * 1000.0)
 
     run_ml_tick = (simulation_time - _last_ml_sim_time) >= 0.99 or _last_ml_sim_time < 0
     if run_ml_tick:
         _last_ml_sim_time = simulation_time
+        t_ml_start = time.perf_counter()
+        # Tier-2 Security: Zero-Trust RSU beacon validation (LSTM residual + kinematics + Sybil/jam)
+        t0 = time.perf_counter()
+        sanitized_vehicles, quarantined_ids, security_summary = security_monitor.evaluate_batch(
+            simulation_time=simulation_time,
+            vehicles_by_id=current_vehicles,
+            prev_mobility_preds=prev_mob_preds,
+        )
+        sec_ms = (time.perf_counter() - t0) * 1000.0
+        current_vehicles = sanitized_vehicles
+
         # Step 1 & Step 2: derive V2V/V2I link QoS features & run online HMM prediction.
+        t0 = time.perf_counter()
         raw_links, routes, qos_summary = qos_pipeline.process_step(
             simulation_time=simulation_time,
             vehicles=current_vehicles.values(),
             roadside_units=observed_units,
             timestamp=timestamp,
         )
+        qos_ms = (time.perf_counter() - t0) * 1000.0
+
+        t0 = time.perf_counter()
         annotated_links, hmm_summary = hmm_tracker.update_and_predict(raw_links)
+        hmm_ms = (time.perf_counter() - t0) * 1000.0
+
         # Step 3: LSTM multi-horizon vehicle trajectory prediction (t+1..t+5s).
+        t0 = time.perf_counter()
         mobility_preds, mobility_summary = mobility_tracker.update_and_predict(
             current_vehicles.values()
         )
-        # Step 4: Digital-Twin candidate-route simulation & SLA verification gate.
+        lstm_ms = (time.perf_counter() - t0) * 1000.0
+
+        # Step 4: Digital-Twin candidate-route simulation & SLA verification gate
+        # (exclude quarantined vehicles so compromised nodes cannot poison relays).
+        t0 = time.perf_counter()
+        trusted_vehicles = [
+            v for vid, v in current_vehicles.items() if str(vid) not in quarantined_ids
+        ]
+        trusted_links = [
+            lk for lk in annotated_links
+            if str(lk.get("src_id")) not in quarantined_ids and str(lk.get("dst_id")) not in quarantined_ids
+        ]
         route_verification = twin_verifier.verify_active_routes(
-            vehicles=list(current_vehicles.values()),
+            vehicles=trusted_vehicles,
             roadside_units=observed_units,
-            links=annotated_links,
-            baseline_routes=routes,
+            links=trusted_links,
+            baseline_routes=[r for r in routes if str(r.get("vehicle_id")) not in quarantined_ids],
             mobility_predictions=mobility_preds,
         )
+        twin_verify_ms = (time.perf_counter() - t0) * 1000.0
+
         # Step 5A & Step 5B: DQN route selection + OpenFlow 1.3 SDN flow-rule reconciliation.
+        t0 = time.perf_counter()
         dqn_routing = dqn_router.select_routes_for_step(
             route_verification, enforce_twin_gate=True
         )
+        dqn_ms = (time.perf_counter() - t0) * 1000.0
+
+        t0 = time.perf_counter()
         sdn_flows = sdn_flow_controller.reconcile_routes(
             simulation_time=simulation_time,
             dqn_result=dqn_routing,
             baseline_routes=routes,
+        )
+        openflow_ms = (time.perf_counter() - t0) * 1000.0
+        total_ml_ms = (time.perf_counter() - t_ml_start) * 1000.0
+
+        scalability_profiler.record_ml_tick(
+            simulation_time=simulation_time,
+            vehicle_count=len(current_vehicles),
+            link_count=len(annotated_links),
+            stage_ms={
+                "security_ms": sec_ms,
+                "qos_ms": qos_ms,
+                "hmm_ms": hmm_ms,
+                "lstm_ms": lstm_ms,
+                "twin_verify_ms": twin_verify_ms,
+                "dqn_ms": dqn_ms,
+                "openflow_ms": openflow_ms,
+                "total_ml_ms": total_ml_ms,
+            },
+            of_ops_this_tick=sdn_flow_controller.stats.get("last_step_ops", 0),
+            of_bytes_this_tick=sdn_flow_controller.stats.get("last_step_bytes", 0),
         )
 
     # Publish one coherent Digital Twin snapshot per SUMO step & send RSU telemetry uplinks.
@@ -951,6 +1018,7 @@ def collect_vehicle_states(connection):
             twin["route_verification"] = route_verification
             twin["dqn_routing"] = dqn_routing
             twin["sdn_flows"] = sdn_flows
+            twin["security_summary"] = security_summary
             snapshot_history.append(snapshot)
             qos_history.append(qos_summary)
 
@@ -1517,7 +1585,10 @@ def start_simulation():
         twin["route_verification"] = dict(DEFAULT_ROUTE_VERIFICATION)
         twin["dqn_routing"] = dict(DEFAULT_DQN_ROUTING)
         sdn_flow_controller.reset()
+        security_monitor.reset()
+        scalability_profiler.reset()
         twin["sdn_flows"] = sdn_flow_controller.get_state()
+        twin["security_summary"] = security_monitor.get_summary()
         twin_verifier_totals["candidates_simulated"] = 0
         twin_verifier_totals["baseline_failures_caught"] = 0
         twin_verifier_totals["reroutes_triggered"] = 0
@@ -1753,6 +1824,253 @@ def get_vehicle(vehicle_id: str):
         )
 
     return vehicle
+
+
+@app.get("/api/vehicles/{vehicle_id}/twin")
+def get_vehicle_twin_context(vehicle_id: str):
+    """
+    Return the full situational Digital Twin view for one selected vehicle:
+      - Traffic ahead on current corridor & upcoming route
+      - Approaching oncoming (opposite-direction) vehicles + V2V link quality
+      - Trailing vehicles behind the vehicle + gap distance
+      - Cross-traffic near upcoming junction
+      - Nearest upcoming traffic signal phase & distance
+      - Full LSTM t+1..t+5s trajectory & maneuver prediction
+      - ALL live V2V/V2I links touching this vehicle (never truncated)
+      - Twin-verified DQN route, baseline comparison & OpenFlow flow entry
+    """
+    with state_lock:
+        ego = twin["vehicles"].get(vehicle_id)
+        if ego is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Vehicle '{vehicle_id}' not found.",
+            )
+        ego = dict(ego)
+        all_vehs = {str(k): dict(v) for k, v in twin["vehicles"].items()}
+        all_links = list(twin.get("links", []))
+        all_tls = list(twin.get("traffic_lights", []))
+        all_roads = {r["road_id"]: dict(r) for r in twin.get("roads", [])}
+        uplinks = list(twin.get("rsu_uplinks", []))
+        mob_preds = dict(twin.get("mobility_predictions", {}))
+        mob_items = {
+            str(m["vehicle_id"]): m
+            for m in (twin.get("mobility_summary") or {}).get("vehicles", [])
+        }
+        ver_decisions = {
+            str(d["vehicle_id"]): d
+            for d in (twin.get("route_verification") or {}).get("decisions", [])
+        }
+        dqn_selections = {
+            str(s["vehicle_id"]): s
+            for s in (twin.get("dqn_routing") or {}).get("selections", [])
+        }
+        flows_by_vid = {
+            str(f["vehicle_id"]): f
+            for f in (twin.get("sdn_flows") or {}).get("flows", [])
+        }
+        sim_time = float(twin.get("simulation_time", 0.0))
+
+    vid = str(vehicle_id)
+    ex, ey = float(ego["x"]), float(ego["y"])
+    e_spd = float(ego.get("speed", 0.0))
+    e_ang = float(ego.get("angle", 0.0))
+    e_rad = math.radians(e_ang)
+    fx, fy = math.sin(e_rad), math.cos(e_rad)
+    evx, evy = e_spd * fx, e_spd * fy
+
+    # Gather ALL V2V / V2I links touching this vehicle
+    my_links = []
+    link_by_peer = {}
+    for lk in all_links:
+        src = str(lk.get("src_id"))
+        dst = str(lk.get("dst_id"))
+        if src == vid or dst == vid:
+            peer = dst if src == vid else src
+            hmm = lk.get("hmm") or {}
+            h3 = (hmm.get("horizons") or {}).get("3") or {}
+            enriched = {
+                "link_id": lk.get("link_id"),
+                "link_type": lk.get("link_type"),
+                "peer_id": peer,
+                "interaction_type": lk.get("interaction_type", lk.get("link_type")),
+                "distance_m": lk.get("distance_m"),
+                "rel_speed_mps": lk.get("rel_speed_mps"),
+                "closing_rate_mps": lk.get("closing_rate_mps"),
+                "time_to_pass_s": lk.get("time_to_pass_s"),
+                "heading_diff_deg": lk.get("heading_diff_deg"),
+                "let_s": lk.get("let_s"),
+                "snr_db": lk.get("snr_db"),
+                "pdr": lk.get("pdr"),
+                "etx": lk.get("etx"),
+                "delay_ms": lk.get("delay_ms"),
+                "hmm_state": hmm.get("current_state", "GOOD"),
+                "break_risk_3s": h3.get("break_prob", 0.0),
+            }
+            my_links.append(enriched)
+            link_by_peer[peer] = enriched
+
+    ahead_list = []
+    behind_list = []
+    oncoming_list = []
+    crossing_list = []
+
+    for oid, other in all_vehs.items():
+        if oid == vid:
+            continue
+        ox, oy = float(other["x"]), float(other["y"])
+        dx, dy = ox - ex, oy - ey
+        dist = math.hypot(dx, dy)
+        if dist > 300.0:
+            continue
+        o_spd = float(other.get("speed", 0.0))
+        o_ang = float(other.get("angle", 0.0))
+        o_rad = math.radians(o_ang)
+        ovx, ovy = o_spd * math.sin(o_rad), o_spd * math.cos(o_rad)
+
+        fwd_proj = dx * fx + dy * fy
+        lat_proj = dx * fy - dy * fx
+        ang_diff = abs(((o_ang - e_ang + 540.0) % 360.0) - 180.0)
+        closing = -((ovx - evx) * dx + (ovy - evy) * dy) / max(dist, 0.1)
+        eta_s = round(dist / closing, 1) if closing > 0.5 else None
+        lk_info = link_by_peer.get(oid)
+
+        entry = {
+            "vehicle_id": oid,
+            "vehicle_type": other.get("vehicle_type", "car"),
+            "road_id": other.get("road_id"),
+            "distance_m": round(dist, 1),
+            "forward_m": round(fwd_proj, 1),
+            "lateral_m": round(lat_proj, 1),
+            "speed_mps": round(o_spd, 2),
+            "angle": round(o_ang, 1),
+            "heading_diff_deg": round(ang_diff, 1),
+            "closing_speed_mps": round(closing, 2),
+            "eta_pass_s": eta_s,
+            "has_v2v_link": lk_info is not None,
+            "v2v_pdr": lk_info["pdr"] if lk_info else None,
+            "v2v_delay_ms": lk_info["delay_ms"] if lk_info else None,
+            "v2v_hmm_state": lk_info["hmm_state"] if lk_info else None,
+            "v2v_etx": lk_info["etx"] if lk_info else None,
+        }
+
+        if ang_diff >= 120.0 and fwd_proj > -18.0:
+            oncoming_list.append(entry)
+        elif 55.0 <= ang_diff < 120.0 and fwd_proj > -22.0 and dist <= 180.0:
+            crossing_list.append(entry)
+        elif ang_diff < 55.0 and fwd_proj > 2.0 and (other.get("road_id") == ego.get("road_id") or abs(lat_proj) <= 22.0):
+            ahead_list.append(entry)
+        elif ang_diff < 55.0 and fwd_proj < -2.0 and dist <= 180.0 and (other.get("road_id") == ego.get("road_id") or abs(lat_proj) <= 22.0):
+            behind_list.append(entry)
+
+    ahead_list.sort(key=lambda item: item["distance_m"])
+    behind_list.sort(key=lambda item: item["distance_m"])
+    oncoming_list.sort(key=lambda item: item["distance_m"])
+    crossing_list.sort(key=lambda item: item["distance_m"])
+
+    # Traffic summary ahead
+    ahead_speeds = [a["speed_mps"] for a in ahead_list]
+    stopped_ahead = sum(1 for s in ahead_speeds if s < 0.5)
+    avg_ahead_spd = round(sum(ahead_speeds) / len(ahead_speeds), 2) if ahead_speeds else round(e_spd, 2)
+    cur_road_metric = all_roads.get(ego.get("road_id"))
+    if stopped_ahead >= 3 or (ahead_list and avg_ahead_spd < 1.5):
+        cong_ahead = "gridlock"
+    elif stopped_ahead >= 2 or (ahead_list and avg_ahead_spd < 3.0):
+        cong_ahead = "heavy"
+    elif len(ahead_list) >= 4 or (ahead_list and avg_ahead_spd < 6.0):
+        cong_ahead = "moderate"
+    elif ahead_list:
+        cong_ahead = "light"
+    else:
+        cong_ahead = cur_road_metric["congestion_level"] if cur_road_metric else "free"
+
+    # Nearest upcoming traffic light ahead
+    next_signal = None
+    best_sig_dist = 260.0
+    for tl in all_tls:
+        dx = float(tl["x"]) - ex
+        dy = float(tl["y"]) - ey
+        fwd_p = dx * fx + dy * fy
+        lat_p = abs(dx * fy - dy * fx)
+        d = math.hypot(dx, dy)
+        if fwd_p > 3.0 and lat_p <= 28.0 and d < best_sig_dist:
+            best_sig_dist = d
+            # Use NS color if moving roughly N/S, else EW color
+            ns_aligned = abs(fy) >= abs(fx)
+            next_signal = {
+                "tls_id": tl["tls_id"],
+                "distance_m": round(d, 1),
+                "color": tl.get("ns_color") if ns_aligned else tl.get("ew_color"),
+                "sdn_optimized": bool(tl.get("sdn_optimized", False)),
+            }
+
+    serving_rsu = next(
+        (
+            {
+                "rsu_id": u["rsu_id"],
+                "vehicle_count": u.get("vehicle_count", 0),
+                "degraded_links": u.get("degraded_links", 0),
+                "severe_road_count": u.get("severe_road_count", 0),
+            }
+            for u in uplinks
+            if vid in [str(x) for x in u.get("vehicle_ids", [])]
+        ),
+        None,
+    )
+
+    my_traj = mob_preds.get(vid, [])
+    my_mob_item = mob_items.get(vid)
+    pred_payload = {
+        "available": len(my_traj) > 0,
+        "maneuver": my_mob_item.get("maneuver", "CRUISING") if my_mob_item else "SCANNING",
+        "predicted_travel_5s_m": my_mob_item.get("predicted_travel_5s_m", 0.0) if my_mob_item else 0.0,
+        "predicted_speed_3s_mps": my_mob_item.get("predicted_speed_3s_mps", round(e_spd, 2)) if my_mob_item else round(e_spd, 2),
+        "predicted_speed_5s_mps": my_mob_item.get("predicted_speed_5s_mps", round(e_spd, 2)) if my_mob_item else round(e_spd, 2),
+        "horizon": my_traj,
+    }
+
+    my_links.sort(
+        key=lambda l: (
+            0 if l["interaction_type"] == "ONCOMING" else (1 if l["interaction_type"] == "CROSSING" else 2),
+            l.get("distance_m") if l.get("distance_m") is not None else 9999.0,
+        )
+    )
+
+    return {
+        "simulation_time": round(sim_time, 2),
+        "vehicle": ego,
+        "serving_rsu": serving_rsu,
+        "next_signal": next_signal,
+        "traffic_ahead": {
+            "count": len(ahead_list),
+            "stopped_count": stopped_ahead,
+            "avg_speed_mps": avg_ahead_spd,
+            "congestion_level": cong_ahead,
+            "nearest": ahead_list[0] if ahead_list else None,
+            "vehicles": ahead_list[:6],
+        },
+        "vehicles_behind": {
+            "count": len(behind_list),
+            "nearest": behind_list[0] if behind_list else None,
+            "vehicles": behind_list[:6],
+        },
+        "oncoming_vehicles": {
+            "count": len(oncoming_list),
+            "nearest": oncoming_list[0] if oncoming_list else None,
+            "vehicles": oncoming_list[:6],
+        },
+        "crossing_vehicles": {
+            "count": len(crossing_list),
+            "vehicles": crossing_list[:4],
+        },
+        "prediction": pred_payload,
+        "v2x_links": my_links,
+        "routing": {
+            "verification": ver_decisions.get(vid),
+            "dqn_selection": dqn_selections.get(vid),
+            "openflow_rule": flows_by_vid.get(vid),
+        },
+    }
 
 
 @app.get("/api/data/history")
@@ -2068,21 +2386,60 @@ def get_qos_summary():
 
 
 @app.get("/api/qos/links")
-def get_qos_links(limit: int = 100):
-    """Return live V2V/V2I links annotated with QoS features and HMM predictions."""
+def get_qos_links(limit: int = 240, include_vehicle: Optional[str] = None):
+    """Return balanced live V2V/V2I links (prioritizing selected vehicle, oncoming & crossing links)."""
     if limit < 1 or limit > 500:
         raise HTTPException(status_code=400, detail="limit must be between 1 and 500.")
     with state_lock:
-        links = sorted(
-            twin["links"],
-            key=lambda l: (l.get("etx", 99.0), -l.get("snr_db", 0.0)),
-        )
-        return {
-            "version": twin["version"],
-            "simulation_time": twin["simulation_time"],
-            "count": len(twin["links"]),
-            "links": links[:limit],
-        }
+        all_links = list(twin["links"])
+
+    chosen = []
+    seen = set()
+
+    def _add(link_rec):
+        lid = link_rec.get("link_id")
+        if lid in seen or len(chosen) >= limit:
+            return
+        seen.add(lid)
+        chosen.append(link_rec)
+
+    # 1. Always include links touching the user-selected vehicle
+    if include_vehicle:
+        inc = str(include_vehicle)
+        for lk in sorted(all_links, key=lambda l: l.get("distance_m", 9999.0)):
+            if str(lk.get("src_id")) == inc or str(lk.get("dst_id")) == inc:
+                _add(lk)
+
+    # 2. Prioritize closest oncoming opposite-direction V2V links (never starved by low-ETX same-dir)
+    oncoming = sorted(
+        [l for l in all_links if l.get("interaction_type") == "ONCOMING"],
+        key=lambda l: (0 if l.get("is_approaching") else 1, l.get("distance_m", 9999.0)),
+    )
+    for lk in oncoming[: min(85, max(20, limit // 3))]:
+        _add(lk)
+
+    # 3. Include closest crossing intersection V2V links
+    crossing = sorted(
+        [l for l in all_links if l.get("interaction_type") == "CROSSING"],
+        key=lambda l: l.get("distance_m", 9999.0),
+    )
+    for lk in crossing[: min(45, max(10, limit // 6))]:
+        _add(lk)
+
+    # 4. Fill remaining budget with best low-ETX links
+    for lk in sorted(all_links, key=lambda l: (l.get("etx", 99.0), -l.get("snr_db", 0.0))):
+        _add(lk)
+        if len(chosen) >= limit:
+            break
+
+    return {
+        "version": twin["version"],
+        "simulation_time": twin["simulation_time"],
+        "count": len(all_links),
+        "oncoming_count": len(oncoming),
+        "crossing_count": len(crossing),
+        "links": chosen,
+    }
 
 
 @app.get("/api/qos/routes")
@@ -2136,6 +2493,7 @@ def train_hmm_endpoint():
             vehicle_csv=CSV_FILE,
             roadside_units=units,
             model_path=HMM_MODEL_FILE,
+            n_iter=30,
         )
         reloaded = LinkQualityHMM.load(HMM_MODEL_FILE)
         with state_lock:
@@ -2226,7 +2584,8 @@ def train_lstm_endpoint():
         result = train_and_save_lstm(
             vehicle_csv=CSV_FILE,
             model_path=LSTM_MODEL_FILE,
-            epochs=35,
+            epochs=55,
+            hidden_dim=48,
         )
         reloaded = LSTMMobilityPredictor.load(LSTM_MODEL_FILE)
         with state_lock:
@@ -2349,6 +2708,80 @@ def configure_ryu_bridge(payload: dict):
     ryu_url = payload.get("ryu_url")
     with state_lock:
         return sdn_flow_controller.configure_ryu(enabled=enabled, ryu_url=ryu_url)
+
+
+@app.get("/api/sdn/ryu/export")
+def export_ryu_openflow_dump():
+    """Export active OpenFlow 1.3 flow table in ryu.app.ofctl_rest JSON format."""
+    with state_lock:
+        return sdn_flow_controller.get_openflow_dump()
+
+
+@app.post("/api/sdn/ryu/sync")
+def sync_ryu_openflow_flows(payload: Optional[dict] = None):
+    """Probe Ryu ofctl_rest and push all active OpenFlow 1.3 flow entries."""
+    with state_lock:
+        if payload and payload.get("ryu_url"):
+            sdn_flow_controller.ryu_base_url = str(payload["ryu_url"]).rstrip("/")
+        return sdn_flow_controller.sync_all_to_ryu()
+
+
+@app.get("/api/metrics/scalability")
+def get_scalability_metrics():
+    """Return live rolling p50/p95/p99 latency telemetry, RSU handovers, and offline benchmark."""
+    benchmark = None
+    if SCALABILITY_BENCHMARK_FILE.is_file():
+        try:
+            benchmark = json.loads(SCALABILITY_BENCHMARK_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            benchmark = None
+    with state_lock:
+        live = scalability_profiler.get_live_metrics()
+        of_stats = dict(sdn_flow_controller.stats)
+        veh_count = twin["vehicle_count"]
+        link_count = len(twin.get("links", []))
+    return {
+        "vehicle_count": veh_count,
+        "link_count": link_count,
+        "openflow_stats": of_stats,
+        "live": live,
+        "benchmark": benchmark,
+    }
+
+
+@app.get("/api/security/status")
+def get_security_status():
+    """Return Zero-Trust beacon monitor trust scores, quarantined nodes, and attack events."""
+    with state_lock:
+        st = security_monitor.get_status()
+        active_ids = sorted(twin["vehicles"].keys())[:50]
+    return {**st, "active_vehicle_ids": active_ids}
+
+
+@app.post("/api/security/inject")
+def inject_security_attack(payload: dict):
+    """Inject a live spoofed/Sybil/jamming attack on a vehicle for Zero-Trust demo."""
+    vehicle_id = payload.get("vehicle_id")
+    attack_type = str(payload.get("attack_type", "GPS_SPOOF")).upper()
+    with state_lock:
+        if not vehicle_id:
+            if not twin["vehicles"]:
+                raise HTTPException(status_code=400, detail="No active vehicles to target. Start the simulation first.")
+            vehicle_id = sorted(twin["vehicles"].keys())[0]
+        sim_t = float(twin.get("simulation_time", 0.0))
+        try:
+            atk = security_monitor.inject_attack(str(vehicle_id), attack_type, simulation_time=sim_t)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    return {"message": f"Injected {attack_type} on vehicle {vehicle_id}.", "attack": atk}
+
+
+@app.post("/api/security/clear")
+def clear_security_attacks(payload: Optional[dict] = None):
+    """Clear one or all injected telemetry attacks and restore trust scores."""
+    vid = payload.get("vehicle_id") if payload else None
+    with state_lock:
+        return security_monitor.clear_attacks(vehicle_id=str(vid) if vid else None)
 
 
 @app.get("/api/benchmark")

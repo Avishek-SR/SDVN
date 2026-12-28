@@ -1,0 +1,221 @@
+.t2-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1080px) {
+  .t2-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.t2-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .t2-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.t2-kpi {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--t2-accent, var(--accent-blue));
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.t2-kpi span {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.t2-kpi strong {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.t2-kpi small {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.t2-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.t2-tab {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.t2-tab:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.t2-tab--active {
+  background: var(--accent-blue-glow);
+  border-color: var(--accent-blue);
+  color: var(--text-accent);
+}
+
+.t2-controls-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.t2-input,
+.t2-select {
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.t2-input {
+  min-width: 220px;
+  font-family: "JetBrains Mono", monospace;
+}
+
+.t2-chart-box {
+  width: 100%;
+  height: 270px;
+}
+
+.t2-notice {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.t2-notice--err {
+  border-color: var(--accent-red);
+  background: var(--accent-red-glow);
+  color: var(--error-text);
+}
+
+.t2-notice--ok {
+  border-color: var(--accent-green);
+  background: var(--accent-green-glow);
+}
+
+.t2-code-pre {
+  margin-top: 10px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-base);
+  color: var(--text-secondary);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.t2-trust-bar {
+  width: 84px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  overflow: hidden;
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+
+.t2-trust-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 220ms ease;
+}
+
+.t2-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: "JetBrains Mono", monospace;
+  letter-spacing: 0.04em;
+}
+
+.t2-pill--ok {
+  background: var(--accent-green-glow);
+  color: var(--accent-green);
+}
+
+.t2-pill--warn {
+  background: var(--accent-amber-glow);
+  color: var(--accent-amber);
+}
+
+.t2-pill--danger {
+  background: var(--accent-red-glow);
+  color: var(--accent-red);
+}
+
+.t2-pill--info {
+  background: var(--accent-blue-glow);
+  color: var(--text-accent);
+}
+
+.t2-event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.t2-event {
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.t2-event__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}

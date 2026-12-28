@@ -1,0 +1,9 @@
+services:
+  ryu:
+    build: .
+    container_name: sdvn-ryu-ofctl
+    ports:
+      - "6653:6653"
+      - "6633:6633"
+      - "8080:8080"
+    restart: unless-stopped

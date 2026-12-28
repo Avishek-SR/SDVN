@@ -18,6 +18,7 @@ export default function Topbar({
     roads: "Road Monitor",
     qos: "QoS & Twin AI",
     sdn: "SDN Control",
+    lab: "Tier 2 Lab",
     vehicles: "Vehicle Monitor",
     settings: "Settings",
   };

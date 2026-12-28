@@ -7,6 +7,7 @@ import AnalyticsPage from "./pages/AnalyticsPage";
 import RoadsPage from "./pages/RoadsPage";
 import QosHmmPage from "./pages/QosHmmPage";
 import SdnControlPage from "./pages/SdnControlPage";
+import AdvancedLabPage from "./pages/AdvancedLabPage";
 import VehiclesPage from "./pages/VehiclesPage";
 import SettingsPage from "./pages/SettingsPage";
 import "./layout.css";
@@ -31,6 +32,10 @@ export default function App() {
   const [trafficLights, setTrafficLights] = useState([]);
   const [simulationTime, setSimulationTime] = useState(0);
   const [selected, setSelected] = useState(null);
+  const selectedRef = useRef(null);
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
   const [error, setError] = useState("");
   const [twinHealth, setTwinHealth] = useState(null);
   const [roadside, setRoadside] = useState(null);
@@ -243,9 +248,13 @@ export default function App() {
 
   async function fetchQosAndHmm() {
     try {
+      const selVid = selectedRef.current?.vehicle_id;
+      const linksUrl = selVid
+        ? `${API}/api/qos/links?limit=240&include_vehicle=${encodeURIComponent(selVid)}`
+        : `${API}/api/qos/links?limit=240`;
       const [summaryRes, linksRes, routesRes, hmmRes, mobRes, verRes, dqnRes, flowRes] = await Promise.all([
         fetch(`${API}/api/qos/summary`),
-        fetch(`${API}/api/qos/links?limit=80`),
+        fetch(linksUrl),
         fetch(`${API}/api/qos/routes?limit=80`),
         fetch(`${API}/api/hmm/status`),
         fetch(`${API}/api/mobility/predictions?include_geo=true`),
@@ -384,7 +393,7 @@ export default function App() {
     };
   }, []);
 
-  // ──── Real-Time WebSocket Twin Frame Stream (~6 Hz for smooth 3D Tesla View) ────
+  // ──── Real-Time WebSocket Twin Frame Stream (~6 Hz for smooth 3D Perspective Twin) ────
   useEffect(() => {
     let ws = null;
     let alive = true;
@@ -510,6 +519,7 @@ export default function App() {
             mobilityGeoTrajectories={mobilityData?.geo_trajectories}
             sdnFlows={sdnFlows}
             trafficLights={trafficLights}
+            apiUrl={API}
             theme={theme}
           />
         );
@@ -554,13 +564,29 @@ export default function App() {
       case "sdn":
         return (
           <SdnControlPage
+            status={status}
             sdnEnabled={sdnEnabled}
             sdnStatus={sdnStatus}
             onToggleSdn={toggleSdn}
             sdnFlows={sdnFlows}
             routeVerification={routeVerification}
+            vehicles={vehicles}
+            selected={selected}
+            onSelect={setSelected}
+            hmmData={hmmData}
+            mobilityData={mobilityData}
+            dqnData={dqnData}
             simulationTime={simulationTime}
             onNavigate={setActivePage}
+            theme={theme}
+          />
+        );
+      case "lab":
+        return (
+          <AdvancedLabPage
+            apiUrl={API}
+            sdnFlows={sdnFlows}
+            theme={theme}
           />
         );
       case "vehicles":
@@ -569,6 +595,9 @@ export default function App() {
             vehicles={vehicles}
             selected={selected}
             onSelect={setSelected}
+            apiUrl={API}
+            theme={theme}
+            onNavigate={setActivePage}
           />
         );
       case "settings":

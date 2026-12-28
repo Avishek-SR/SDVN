@@ -2,22 +2,22 @@
   "test_steps": 125,
   "baseline_shortest_etx": {
     "route_survival_pct": 98.92,
-    "pdr": 0.3455,
-    "packet_loss_pct": 65.45,
-    "etx": 7.197,
-    "delay_ms": 393.8,
-    "jitter_ms": 71.91,
-    "throughput_mbps": 0.551,
-    "route_stability": 0.4451
+    "pdr": 0.3445,
+    "packet_loss_pct": 65.55,
+    "etx": 7.214,
+    "delay_ms": 394.75,
+    "jitter_ms": 72.62,
+    "throughput_mbps": 0.55,
+    "route_stability": 0.4435
   },
   "sdvn_dqn_twin": {
     "route_survival_pct": 99.15,
-    "pdr": 0.3517,
-    "packet_loss_pct": 64.83,
-    "etx": 7.272,
-    "delay_ms": 418.99,
-    "jitter_ms": 72.1,
-    "throughput_mbps": 0.539,
-    "route_stability": 0.5722
+    "pdr": 0.3504,
+    "packet_loss_pct": 64.96,
+    "etx": 7.286,
+    "delay_ms": 419.6,
+    "jitter_ms": 72.71,
+    "throughput_mbps": 0.537,
+    "route_stability": 0.5701
   }
 }

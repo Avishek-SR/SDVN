@@ -1,7 +1,15 @@
 import { useState } from "react";
+import VehicleTwinPanel from "../components/VehicleTwinPanel";
 import "./pages.css";
 
-export default function VehiclesPage({ vehicles, selected, onSelect }) {
+export default function VehiclesPage({
+  vehicles,
+  selected,
+  onSelect,
+  apiUrl = "http://127.0.0.1:8000",
+  theme = "dark",
+  onNavigate,
+}) {
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState("vehicle_id");
   const [sortDir, setSortDir] = useState("asc");
@@ -54,6 +62,7 @@ export default function VehiclesPage({ vehicles, selected, onSelect }) {
 
   const COLS = [
     { key: "vehicle_id", label: "Vehicle ID" },
+    { key: "vehicle_type", label: "Class" },
     { key: "speed", label: "Speed (m/s)" },
     { key: "acceleration", label: "Accel (m/s²)" },
     { key: "road_id", label: "Road" },
@@ -78,6 +87,17 @@ export default function VehiclesPage({ vehicles, selected, onSelect }) {
         </div>
         <span className="badge badge--blue">{vehicles.length} vehicles</span>
       </div>
+
+      {/* Complete Per-Vehicle Digital Twin Inspector (shown immediately above table on click) */}
+      {selected && (
+        <VehicleTwinPanel
+          vehicle={selected}
+          onClose={() => onSelect(null)}
+          apiUrl={apiUrl}
+          theme={theme}
+          onTrackOnMap={() => onNavigate?.("map")}
+        />
+      )}
 
       <div className="panel">
         <div className="panel__head panel__head--row">
@@ -135,6 +155,7 @@ export default function VehiclesPage({ vehicles, selected, onSelect }) {
                   <td>
                     <span className="vehicle-id-pill">{vehicle.vehicle_id}</span>
                   </td>
+                  <td className="mono">{(vehicle.vehicle_type ?? "car").toUpperCase()}</td>
                   <td>
                     <span
                       className="speed-badge"
@@ -170,56 +191,6 @@ export default function VehiclesPage({ vehicles, selected, onSelect }) {
           )}
         </div>
       </div>
-
-      {/* Selected vehicle detail card */}
-      {selected && (
-        <div className="panel">
-          <div className="panel__head">
-            <div className="vehicle-badge">
-              <span className="vehicle-badge__icon">V</span>
-              <div>
-                <h2 className="panel__title">{selected.vehicle_id}</h2>
-                <p className="panel__sub">{selected.road_id}</p>
-              </div>
-            </div>
-            <button className="btn-ghost btn-sm" onClick={() => onSelect(null)}>
-              ✕ Deselect
-            </button>
-          </div>
-          <div className="details-grid">
-            <div className="detail-item">
-              <span>Speed</span>
-              <strong className="mono" style={{ color: speedColor(selected.speed) }}>
-                {selected.speed} m/s
-              </strong>
-            </div>
-            <div className="detail-item">
-              <span>Acceleration</span>
-              <strong className="mono">{selected.acceleration} m/s²</strong>
-            </div>
-            <div className="detail-item">
-              <span>Position X</span>
-              <strong className="mono">{selected.x}</strong>
-            </div>
-            <div className="detail-item">
-              <span>Position Y</span>
-              <strong className="mono">{selected.y}</strong>
-            </div>
-            <div className="detail-item">
-              <span>Road ID</span>
-              <strong className="mono">{selected.road_id}</strong>
-            </div>
-            <div className="detail-item">
-              <span>Lane ID</span>
-              <strong className="mono">{selected.lane_id}</strong>
-            </div>
-            <div className="detail-item">
-              <span>Angle</span>
-              <strong className="mono">{selected.angle}°</strong>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

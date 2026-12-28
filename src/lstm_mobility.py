@@ -453,27 +453,61 @@ class VehicleMobilityTracker:
             for idx, v in enumerate(batch_vehs):
                 vid = v["vehicle_id"]
                 x0, y0 = float(v["x"]), float(v["y"])
+                cur_speed = float(v.get("speed", 0.0))
+                cur_angle = float(v.get("angle", 0.0))
                 traj = []
                 for h_idx in range(self.model.horizon):
                     dx_h = float(offsets[idx, h_idx, 0])
                     dy_h = float(offsets[idx, h_idx, 1])
+                    prev_dx = 0.0 if h_idx == 0 else float(offsets[idx, h_idx - 1, 0])
+                    prev_dy = 0.0 if h_idx == 0 else float(offsets[idx, h_idx - 1, 1])
+                    step_spd = math.hypot(dx_h - prev_dx, dy_h - prev_dy)
                     traj.append({
                         "step_offset": h_idx + 1,
                         "x": round(x0 + dx_h, 3),
                         "y": round(y0 + dy_h, 3),
                         "dx": round(dx_h, 3),
                         "dy": round(dy_h, 3),
+                        "speed_mps": round(step_spd, 2),
                     })
                 predictions[vid] = traj
                 d5 = math.hypot(traj[-1]["dx"], traj[-1]["dy"])
                 disp_5s_list.append(d5)
+                pred_3s_spd = traj[2]["speed_mps"] if len(traj) >= 3 else cur_speed
+                pred_5s_spd = traj[-1]["speed_mps"] if traj else cur_speed
+
+                # Classify upcoming maneuver from predicted heading & speed change
+                step3_heading = (
+                    math.degrees(math.atan2(traj[2]["dx"], traj[2]["dy"])) % 360.0
+                    if math.hypot(traj[2]["dx"], traj[2]["dy"]) > 1.0
+                    else cur_angle
+                )
+                turn_deg = ((step3_heading - cur_angle + 540.0) % 360.0) - 180.0
+                if pred_3s_spd < 0.8:
+                    maneuver = "STOPPING"
+                elif cur_speed - pred_3s_spd >= 2.2:
+                    maneuver = "BRAKING"
+                elif turn_deg >= 18.0:
+                    maneuver = "TURNING_RIGHT"
+                elif turn_deg <= -18.0:
+                    maneuver = "TURNING_LEFT"
+                elif pred_3s_spd - cur_speed >= 2.0:
+                    maneuver = "ACCELERATING"
+                else:
+                    maneuver = "CRUISING"
+
                 pred_items.append({
                     "vehicle_id": vid,
                     "current_x": round(x0, 2),
                     "current_y": round(y0, 2),
-                    "speed": v.get("speed", 0.0),
+                    "speed": round(cur_speed, 2),
+                    "predicted_speed_3s_mps": pred_3s_spd,
+                    "predicted_speed_5s_mps": pred_5s_spd,
+                    "maneuver": maneuver,
                     "pred_1s": traj[0],
+                    "pred_2s": traj[1],
                     "pred_3s": traj[2],
+                    "pred_4s": traj[3],
                     "pred_5s": traj[4],
                     "predicted_travel_5s_m": round(d5, 2),
                 })
@@ -488,7 +522,7 @@ class VehicleMobilityTracker:
             )
             if disp_5s_list
             else 0.0,
-            "vehicles": pred_items[:50],
+            "vehicles": pred_items[:200],
         }
         return predictions, summary
 
@@ -522,43 +556,48 @@ def build_trajectory_windows_from_csv(
         if len(rows) < window_size + horizon:
             continue
 
-        # Ensure uniform dt=1s contiguous chunks (split if there's a time gap)
-        feats = []
+        # Split into valid contiguous dt=1s chunks so one gap doesn't discard the whole vehicle
+        chunks = []
+        cur_rows = []
+        cur_feats = []
         prev = None
         for r in rows:
             if prev is not None and abs(float(r["simulation_time"]) - float(prev["simulation_time"]) - 1.0) > 0.25:
-                # Reset chunk on gap
-                feats = []
+                if len(cur_rows) >= window_size + horizon:
+                    chunks.append((cur_rows, cur_feats))
+                cur_rows = []
+                cur_feats = []
                 prev = None
-            feats.append(build_kinematic_step(r, prev))
+            cur_rows.append(r)
+            cur_feats.append(build_kinematic_step(r, prev))
             prev = r
+        if len(cur_rows) >= window_size + horizon:
+            chunks.append((cur_rows, cur_feats))
 
-        if len(rows) != len(feats):
-            continue
+        for chunk_rows, chunk_feats in chunks:
+            feats_arr = np.vstack(chunk_feats)
+            xs = np.array([float(r["x"]) for r in chunk_rows], dtype=np.float64)
+            ys = np.array([float(r["y"]) for r in chunk_rows], dtype=np.float64)
 
-        feats_arr = np.vstack(feats)
-        xs = np.array([float(r["x"]) for r in rows], dtype=np.float64)
-        ys = np.array([float(r["y"]) for r in rows], dtype=np.float64)
+            for t in range(window_size - 1, len(chunk_rows) - horizon):
+                win = feats_arr[t - window_size + 1 : t + 1]
+                vx_t = float(feats_arr[t, 2])
+                vy_t = float(feats_arr[t, 3])
 
-        for t in range(window_size - 1, len(rows) - horizon):
-            win = feats_arr[t - window_size + 1 : t + 1]
-            vx_t = float(feats_arr[t, 2])
-            vy_t = float(feats_arr[t, 3])
+                abs_off = np.empty((horizon, 2), dtype=np.float64)
+                res_off = np.empty((horizon, 2), dtype=np.float64)
+                for h in range(1, horizon + 1):
+                    dx_h = xs[t + h] - xs[t]
+                    dy_h = ys[t + h] - ys[t]
+                    abs_off[h - 1] = [dx_h, dy_h]
+                    res_off[h - 1] = [dx_h - vx_t * h, dy_h - vy_t * h]
 
-            abs_off = np.empty((horizon, 2), dtype=np.float64)
-            res_off = np.empty((horizon, 2), dtype=np.float64)
-            for h in range(1, horizon + 1):
-                dx_h = xs[t + h] - xs[t]
-                dy_h = ys[t + h] - ys[t]
-                abs_off[h - 1] = [dx_h, dy_h]
-                res_off[h - 1] = [dx_h - vx_t * h, dy_h - vy_t * h]
-
-            X_list.append(win)
-            Y_abs_list.append(abs_off)
-            Y_res_list.append(res_off.reshape(-1))
-            vx_list.append(vx_t)
-            vy_list.append(vy_t)
-            vid_list.append(str(vid))
+                X_list.append(win)
+                Y_abs_list.append(abs_off)
+                Y_res_list.append(res_off.reshape(-1))
+                vx_list.append(vx_t)
+                vy_list.append(vy_t)
+                vid_list.append(str(vid))
 
     if not X_list:
         raise ValueError("Not enough contiguous vehicle trajectories to extract LSTM windows.")
@@ -576,7 +615,8 @@ def build_trajectory_windows_from_csv(
 def train_and_save_lstm(
     vehicle_csv: Path,
     model_path: Path,
-    epochs: int = 35,
+    epochs: int = 55,
+    hidden_dim: int = 48,
 ) -> dict:
     """Extract trajectory windows, split 80/20 by vehicle ID, train LSTM, benchmark vs CV, and save."""
     X, Y_res, Y_abs, cur_vx, cur_vy, vids = build_trajectory_windows_from_csv(vehicle_csv)
@@ -594,8 +634,8 @@ def train_and_save_lstm(
         train_mask[:idx_cut] = True
         test_mask = ~train_mask
 
-    model = LSTMMobilityPredictor()
-    train_stats = model.fit(X[train_mask], Y_res[train_mask], epochs=epochs)
+    model = LSTMMobilityPredictor(hidden_dim=hidden_dim)
+    train_stats = model.fit(X[train_mask], Y_res[train_mask], epochs=epochs, batch_size=256)
     eval_stats = model.evaluate(
         X[test_mask], Y_abs[test_mask], cur_vx[test_mask], cur_vy[test_mask]
     )

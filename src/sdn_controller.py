@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 import urllib.error
 import urllib.request
 from collections import deque
@@ -69,6 +70,8 @@ class SDNFlowController:
         self.ryu_sync_enabled: bool = False
         self.ryu_reachable: bool = False
         self.ryu_last_error: Optional[str] = None
+        self.ryu_last_latency_ms: Optional[float] = None
+        self.ryu_last_sync_at: Optional[str] = None
 
         self.flow_table: Dict[str, dict] = {}
         self.event_log: Deque[dict] = deque(maxlen=150)
@@ -77,16 +80,28 @@ class SDNFlowController:
             "flows_modified": 0,
             "flows_deleted": 0,
             "ryu_pushed": 0,
+            "ryu_errors": 0,
+            "of_control_bytes_total": 0,
+            "last_step_ops": 0,
+            "last_step_bytes": 0,
+            "last_reconcile_ms": 0.0,
         }
 
     def reset(self) -> None:
         self.flow_table.clear()
         self.event_log.clear()
+        self.ryu_last_latency_ms = None
+        self.ryu_last_sync_at = None
         self.stats = {
             "flows_added": 0,
             "flows_modified": 0,
             "flows_deleted": 0,
             "ryu_pushed": 0,
+            "ryu_errors": 0,
+            "of_control_bytes_total": 0,
+            "last_step_ops": 0,
+            "last_step_bytes": 0,
+            "last_reconcile_ms": 0.0,
         }
 
     def configure_ryu(self, enabled: bool, ryu_url: Optional[str] = None) -> dict:
@@ -100,51 +115,122 @@ class SDNFlowController:
         return self.get_ryu_status()
 
     def _probe_ryu(self) -> bool:
+        t0 = time.perf_counter()
         try:
             req = urllib.request.Request(f"{self.ryu_base_url}/stats/switches", method="GET")
-            with urllib.request.urlopen(req, timeout=0.3) as resp:
+            with urllib.request.urlopen(req, timeout=0.35) as resp:
+                self.ryu_last_latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                 self.ryu_reachable = resp.status == 200
                 self.ryu_last_error = None
         except Exception as exc:
+            self.ryu_last_latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             self.ryu_reachable = False
             self.ryu_last_error = str(exc)
         return self.ryu_reachable
 
-    def _push_ryu_entry(self, op: str, entry: dict) -> None:
+    @staticmethod
+    def build_ryu_payload(op: str, entry: dict) -> dict:
+        """Build OpenFlow 1.3 JSON payload compliant with ryu.app.ofctl_rest."""
+        return {
+            "dpid": int(entry["dpid"]),
+            "table_id": int(entry["table_id"]),
+            "priority": int(entry["priority"]),
+            "idle_timeout": int(entry["idle_timeout"]),
+            "hard_timeout": int(entry["hard_timeout"]),
+            "match": dict(entry["match"]),
+            "actions": [
+                {"type": "OUTPUT", "port": int(entry["actions"][0]["out_port"])}
+            ],
+            "_op": op,
+        }
+
+    def _push_ryu_entry(self, op: str, entry: dict) -> bool:
         """Push OpenFlow entry to Ryu ofctl_rest (/stats/flowentry/add|modify|delete)."""
         if not self.ryu_sync_enabled:
-            return
-        payload = json.dumps({
-            "dpid": entry["dpid"],
-            "table_id": entry["table_id"],
-            "priority": entry["priority"],
-            "idle_timeout": entry["idle_timeout"],
-            "hard_timeout": entry["hard_timeout"],
-            "match": entry["match"],
-            "actions": [
-                {"type": "OUTPUT", "port": entry["actions"][0]["out_port"]}
-            ],
-        }).encode("utf-8")
+            return False
+        raw = self.build_ryu_payload(op, entry)
+        raw.pop("_op", None)
+        payload = json.dumps(raw).encode("utf-8")
         url = f"{self.ryu_base_url}/stats/flowentry/{op}"
         req = urllib.request.Request(
             url, data=payload, headers={"Content-Type": "application/json"}, method="POST"
         )
+        t0 = time.perf_counter()
         try:
-            with urllib.request.urlopen(req, timeout=0.15) as resp:
+            with urllib.request.urlopen(req, timeout=0.25) as resp:
+                self.ryu_last_latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                 if resp.status < 300:
                     self.ryu_reachable = True
                     self.ryu_last_error = None
+                    self.ryu_last_sync_at = datetime.now(timezone.utc).isoformat()
                     self.stats["ryu_pushed"] += 1
+                    return True
+                self.stats["ryu_errors"] += 1
+                return False
         except Exception as exc:
+            self.ryu_last_latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             self.ryu_reachable = False
             self.ryu_last_error = str(exc)
+            self.stats["ryu_errors"] += 1
+            return False
+
+    def sync_all_to_ryu(self) -> dict:
+        """Probe Ryu REST endpoint and push all active OpenFlow 1.3 flow entries."""
+        t0 = time.perf_counter()
+        prev_sync = self.ryu_sync_enabled
+        self.ryu_sync_enabled = True
+        reachable = self._probe_ryu()
+        pushed = 0
+        failed = 0
+        if reachable:
+            for entry in self.flow_table.values():
+                if self._push_ryu_entry("add", entry):
+                    pushed += 1
+                else:
+                    failed += 1
+        else:
+            self.ryu_sync_enabled = prev_sync
+        return {
+            "reachable": reachable,
+            "ryu_base_url": self.ryu_base_url,
+            "active_flows": len(self.flow_table),
+            "pushed": pushed,
+            "failed": failed,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "error": self.ryu_last_error,
+        }
+
+    def get_openflow_dump(self) -> dict:
+        """Export OpenFlow 1.3 flow table in ryu.app.ofctl_rest JSON format."""
+        entries = []
+        for entry in sorted(self.flow_table.values(), key=lambda f: (-f["priority"], f["vehicle_id"])):
+            payload = self.build_ryu_payload("add", entry)
+            payload.pop("_op", None)
+            entries.append({
+                "flow_id": entry["flow_id"],
+                "vehicle_id": entry["vehicle_id"],
+                "target_rsu": entry["target_rsu"],
+                "path": entry["path"],
+                "ryu_endpoint": f"{self.ryu_base_url}/stats/flowentry/add",
+                "ofctl_rest_payload": payload,
+            })
+        return {
+            "openflow_version": "1.3",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "ryu": self.get_ryu_status(),
+            "flow_count": len(entries),
+            "entries": entries,
+        }
 
     def get_ryu_status(self) -> dict:
         return {
             "mode": "ryu_ofctl_rest" if (self.ryu_sync_enabled and self.ryu_reachable) else "native_openflow_table",
+            "openflow_version": "1.3",
             "ryu_sync_enabled": self.ryu_sync_enabled,
             "ryu_base_url": self.ryu_base_url,
             "ryu_reachable": self.ryu_reachable,
+            "ryu_last_latency_ms": self.ryu_last_latency_ms,
+            "ryu_last_sync_at": self.ryu_last_sync_at,
             "ryu_last_error": self.ryu_last_error,
         }
 
@@ -160,6 +246,9 @@ class SDNFlowController:
         When SDN flow control is enabled, installs DQN + Twin-verified routes.
         When disabled, installs unverified baseline shortest-ETX routes for comparison.
         """
+        t0 = time.perf_counter()
+        step_ops = 0
+        step_bytes = 0
         timestamp = datetime.now(timezone.utc).isoformat()
         desired_flows: Dict[str, dict] = {}
 
@@ -210,6 +299,8 @@ class SDNFlowController:
         for vid in [k for k in self.flow_table.keys() if k not in active_vids]:
             old = self.flow_table.pop(vid)
             self.stats["flows_deleted"] += 1
+            step_ops += 1
+            step_bytes += 96  # OpenFlow 1.3 OFPT_FLOW_MOD (DELETE) ~96 bytes
             self._push_ryu_entry("delete", old)
             self.event_log.appendleft({
                 "event": "FLOW_DEL",
@@ -276,6 +367,8 @@ class SDNFlowController:
                 }
                 self.flow_table[vid] = entry
                 self.stats["flows_added"] += 1
+                step_ops += 1
+                step_bytes += 128  # OpenFlow 1.3 OFPT_FLOW_MOD (ADD) ~128 bytes
                 self._push_ryu_entry("add", entry)
                 self.event_log.appendleft({
                     "event": "FLOW_ADD",
@@ -317,6 +410,8 @@ class SDNFlowController:
                     existing["mod_count"] += 1
                     existing["status"] = "REROUTED"
                     self.stats["flows_modified"] += 1
+                    step_ops += 1
+                    step_bytes += 128  # OpenFlow 1.3 OFPT_FLOW_MOD (MODIFY) ~128 bytes
                     self._push_ryu_entry("modify", existing)
                     self.event_log.appendleft({
                         "event": "FLOW_MOD",
@@ -329,6 +424,11 @@ class SDNFlowController:
                     })
                 else:
                     existing["status"] = "ACTIVE"
+
+        self.stats["last_step_ops"] = step_ops
+        self.stats["last_step_bytes"] = step_bytes
+        self.stats["of_control_bytes_total"] += step_bytes
+        self.stats["last_reconcile_ms"] = round((time.perf_counter() - t0) * 1000.0, 3)
 
         return self.get_state()
 

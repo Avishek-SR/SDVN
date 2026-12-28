@@ -347,6 +347,7 @@ class QoSPipeline:
             rel_speed: float,
             closing_rate: float,
             let_s: float,
+            extra_meta: Optional[dict] = None,
         ) -> None:
             prev_delay, prev_jitter = self._prev_link_timing.get(link_id, (None, 0.0))
             metrics = compute_link_qos(
@@ -369,9 +370,13 @@ class QoSPipeline:
                 "dst_id": dst_id,
                 **metrics,
             }
+            if extra_meta:
+                record.update(extra_meta)
             links.append(record)
             adj.setdefault(src_id, []).append((dst_id, record))
             adj.setdefault(dst_id, []).append((src_id, record))
+
+        veh_angle_by_id = {v["vehicle_id"]: float(v.get("angle", 0.0)) for v in veh_list}
 
         for u, v, dist_m in v2v_pairs:
             uid, vid = u["vehicle_id"], v["vehicle_id"]
@@ -382,8 +387,30 @@ class QoSPipeline:
             let_s, rel_speed, closing_rate = compute_link_expiration_time(
                 ux, uy, uvx, uvy, vx, vy, vvx, vvy, self.v2v_range_m
             )
+            a_diff = abs(((veh_angle_by_id[vid] - veh_angle_by_id[uid] + 540.0) % 360.0) - 180.0)
+            if a_diff >= 120.0:
+                interaction = "ONCOMING"
+            elif a_diff >= 55.0:
+                interaction = "CROSSING"
+            else:
+                interaction = "SAME_DIR"
+            is_approaching = closing_rate > 0.5
+            time_to_pass = round(dist_m / closing_rate, 1) if is_approaching else None
             _register_link(
-                f"{uid}<->{vid}", "V2V", uid, vid, dist_m, rel_speed, closing_rate, let_s
+                f"{uid}<->{vid}",
+                "V2V",
+                uid,
+                vid,
+                dist_m,
+                rel_speed,
+                closing_rate,
+                let_s,
+                extra_meta={
+                    "heading_diff_deg": round(a_diff, 1),
+                    "interaction_type": interaction,
+                    "is_approaching": is_approaching,
+                    "time_to_pass_s": time_to_pass,
+                },
             )
 
         for u, rsu, dist_m in v2i_pairs:
@@ -394,7 +421,20 @@ class QoSPipeline:
                 ux, uy, uvx, uvy, rx, ry, 0.0, 0.0, self.v2i_range_m
             )
             _register_link(
-                f"{uid}->{rid}", "V2I", uid, rid, dist_m, rel_speed, closing_rate, let_s
+                f"{uid}->{rid}",
+                "V2I",
+                uid,
+                rid,
+                dist_m,
+                rel_speed,
+                closing_rate,
+                let_s,
+                extra_meta={
+                    "heading_diff_deg": 0.0,
+                    "interaction_type": "V2I",
+                    "is_approaching": closing_rate > 0.5,
+                    "time_to_pass_s": round(dist_m / closing_rate, 1) if closing_rate > 0.5 else None,
+                },
             )
 
         self._prev_link_timing = new_timing

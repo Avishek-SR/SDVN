@@ -1,0 +1,151 @@
+{
+  "generated_at": "2026-12-28T15:20:32.188207+00:00",
+  "scenario": "city (sumo city.net.xml geometry, 10 RSUs)",
+  "ticks_per_scale": 7,
+  "scales": [
+    {
+      "vehicles": 50,
+      "links": 411,
+      "routed_vehicles": 50,
+      "ticks_measured": 7,
+      "realtime_1hz_ok": true,
+      "total_ml_ms": {
+        "samples": 7,
+        "mean": 47.552,
+        "p50": 47.134,
+        "p95": 48.632,
+        "p99": 48.677,
+        "max": 48.688
+      },
+      "stages_p50_ms": {
+        "security_ms": 0.097,
+        "qos_ms": 3.071,
+        "hmm_ms": 28.532,
+        "lstm_ms": 1.038,
+        "twin_verify_ms": 13.695,
+        "dqn_ms": 0.829,
+        "openflow_ms": 0.209
+      },
+      "stages_p95_ms": {
+        "security_ms": 0.099,
+        "qos_ms": 3.233,
+        "hmm_ms": 29.506,
+        "lstm_ms": 1.084,
+        "twin_verify_ms": 14.203,
+        "dqn_ms": 0.851,
+        "openflow_ms": 0.214
+      },
+      "of_ops_per_sec": 2.43,
+      "of_bytes_per_sec": 310.9,
+      "handovers_observed": 13
+    },
+    {
+      "vehicles": 150,
+      "links": 2572,
+      "routed_vehicles": 150,
+      "ticks_measured": 7,
+      "realtime_1hz_ok": true,
+      "total_ml_ms": {
+        "samples": 7,
+        "mean": 422.096,
+        "p50": 392.84,
+        "p95": 539.948,
+        "p99": 578.598,
+        "max": 588.26
+      },
+      "stages_p50_ms": {
+        "security_ms": 0.304,
+        "qos_ms": 28.792,
+        "hmm_ms": 181.483,
+        "lstm_ms": 2.896,
+        "twin_verify_ms": 176.824,
+        "dqn_ms": 0.9,
+        "openflow_ms": 0.289
+      },
+      "stages_p95_ms": {
+        "security_ms": 0.358,
+        "qos_ms": 72.624,
+        "hmm_ms": 257.46,
+        "lstm_ms": 4.343,
+        "twin_verify_ms": 203.953,
+        "dqn_ms": 0.952,
+        "openflow_ms": 0.304
+      },
+      "of_ops_per_sec": 33.71,
+      "of_bytes_per_sec": 3940.6,
+      "handovers_observed": 27
+    },
+    {
+      "vehicles": 300,
+      "links": 9735,
+      "routed_vehicles": 300,
+      "ticks_measured": 7,
+      "realtime_1hz_ok": false,
+      "total_ml_ms": {
+        "samples": 7,
+        "mean": 1931.162,
+        "p50": 1924.319,
+        "p95": 1981.716,
+        "p99": 1985.538,
+        "max": 1986.493
+      },
+      "stages_p50_ms": {
+        "security_ms": 0.687,
+        "qos_ms": 82.085,
+        "hmm_ms": 704.705,
+        "lstm_ms": 5.793,
+        "twin_verify_ms": 1119.034,
+        "dqn_ms": 0.93,
+        "openflow_ms": 0.313
+      },
+      "stages_p95_ms": {
+        "security_ms": 15.576,
+        "qos_ms": 101.605,
+        "hmm_ms": 718.258,
+        "lstm_ms": 19.507,
+        "twin_verify_ms": 1175.948,
+        "dqn_ms": 1.218,
+        "openflow_ms": 0.37
+      },
+      "of_ops_per_sec": 43.86,
+      "of_bytes_per_sec": 5060.6,
+      "handovers_observed": 39
+    },
+    {
+      "vehicles": 500,
+      "links": 26366,
+      "routed_vehicles": 500,
+      "ticks_measured": 7,
+      "realtime_1hz_ok": false,
+      "total_ml_ms": {
+        "samples": 7,
+        "mean": 7203.773,
+        "p50": 7148.307,
+        "p95": 7650.674,
+        "p99": 7802.792,
+        "max": 7840.822
+      },
+      "stages_p50_ms": {
+        "security_ms": 1.173,
+        "qos_ms": 314.871,
+        "hmm_ms": 2090.687,
+        "lstm_ms": 10.563,
+        "twin_verify_ms": 4732.35,
+        "dqn_ms": 1.062,
+        "openflow_ms": 0.396
+      },
+      "stages_p95_ms": {
+        "security_ms": 1.433,
+        "qos_ms": 341.329,
+        "hmm_ms": 2293.74,
+        "lstm_ms": 14.217,
+        "twin_verify_ms": 5088.377,
+        "dqn_ms": 6.857,
+        "openflow_ms": 2.524
+      },
+      "of_ops_per_sec": 41.0,
+      "of_bytes_per_sec": 4736.0,
+      "handovers_observed": 72
+    }
+  ]
+}
