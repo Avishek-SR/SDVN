@@ -12,12 +12,12 @@
   },
   "sdvn_dqn_twin": {
     "route_survival_pct": 99.15,
-    "pdr": 0.3504,
-    "packet_loss_pct": 64.96,
-    "etx": 7.286,
-    "delay_ms": 419.6,
-    "jitter_ms": 72.71,
-    "throughput_mbps": 0.537,
-    "route_stability": 0.5701
+    "pdr": 0.3505,
+    "packet_loss_pct": 64.95,
+    "etx": 7.282,
+    "delay_ms": 419.59,
+    "jitter_ms": 72.87,
+    "throughput_mbps": 0.538,
+    "route_stability": 0.57
   }
 }

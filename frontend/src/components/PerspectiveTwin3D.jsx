@@ -472,52 +472,57 @@ function draw3DBuilding(ctx, cam, building, isLight, W, H, focal) {
   }
 }
 
-function draw3DTree(ctx, cam, tree, isLight, W, H, focal) {
+function draw3DTree(ctx, cam, tree, timeSec, isLight, W, H, focal) {
   const { x, y, height, radius, shade } = tree;
   const baseCam = toCamSpace(cam, x, y, 0);
   if (baseCam.z <= 1.2 || baseCam.z > 220) return;
 
-  // Soft ground shadow
+  // Directional soft ground shadow
   const shScr = projectCamPoint(baseCam, W, H, focal);
   const scale = Math.max(0.22, Math.min(2.2, 48 / baseCam.z));
+  const sway = Math.sin(timeSec * 1.35 + x * 0.13 + y * 0.09) * 0.18;
 
   ctx.save();
-  ctx.fillStyle = isLight ? "rgba(15, 23, 42, 0.16)" : "rgba(0, 0, 0, 0.36)";
+  ctx.fillStyle = isLight ? "rgba(15, 23, 42, 0.18)" : "rgba(0, 0, 0, 0.42)";
   ctx.beginPath();
-  ctx.ellipse(shScr.x + 2 * scale, shScr.y + 1 * scale, radius * 5.2 * scale, radius * 2.4 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(shScr.x + 5.5 * scale, shScr.y + 1.5 * scale, radius * 6.0 * scale, radius * 2.5 * scale, 0.08, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // Brown trunk
-  const trunkTopZ = height * 0.48;
-  drawWorldLine(ctx, cam, [x, y, 0], [x, y, trunkTopZ], isLight ? "#78350f" : "#6b4226", Math.max(1.5, 2.2 * scale), null, W, H, focal);
+  // Tapered woody trunk + fork branch
+  const trunkTopZ = height * 0.44;
+  drawWorldLine(ctx, cam, [x, y, 0], [x + sway * 0.25, y, trunkTopZ], isLight ? "#713f12" : "#5c3a21", Math.max(2.0, 3.0 * scale), null, W, H, focal);
+  drawWorldLine(ctx, cam, [x, y, trunkTopZ * 0.72], [x - radius * 0.35 + sway * 0.4, y + radius * 0.2, trunkTopZ + 0.55], isLight ? "#713f12" : "#5c3a21", Math.max(1.1, 1.5 * scale), null, W, H, focal);
+  drawWorldLine(ctx, cam, [x, y, trunkTopZ * 0.78], [x + radius * 0.35 + sway * 0.4, y - radius * 0.2, trunkTopZ + 0.45], isLight ? "#713f12" : "#5c3a21", Math.max(1.1, 1.5 * scale), null, W, H, focal);
 
-  // Layered 3D foliage canopy (3 tiers rising upward)
+  // Clustered multi-lobe organic foliage crown (no lollipop stack)
   const palettesDark = [
-    ["#14532d", "#15803d", "#22c55e"],
-    ["#064e3b", "#047857", "#10b981"],
-    ["#1a4326", "#166534", "#4ade80"],
+    ["#0f3f25", "#14532d", "#15803d", "#22c55e"],
+    ["#064e3b", "#065f46", "#059669", "#34d399"],
+    ["#143c24", "#166534", "#15803d", "#4ade80"],
   ];
   const palettesLight = [
-    ["#15803d", "#16a34a", "#4ade80"],
-    ["#047857", "#10b981", "#34d399"],
-    ["#166534", "#22c55e", "#86efac"],
+    ["#14532d", "#15803d", "#16a34a", "#4ade80"],
+    ["#065f46", "#047857", "#10b981", "#6ee7b7"],
+    ["#166534", "#15803d", "#22c55e", "#86efac"],
   ];
   const pal = (isLight ? palettesLight : palettesDark)[shade % 3];
-
-  const tiers = [
-    { z: trunkTopZ + height * 0.08, rMul: 1.0, col: pal[0] },
-    { z: trunkTopZ + height * 0.30, rMul: 0.78, col: pal[1] },
-    { z: trunkTopZ + height * 0.48, rMul: 0.50, col: pal[2] },
+  const lobes = [
+    { ox: -0.58 * radius, oy: -0.22 * radius, oz: 0.05 * height, rx: 0.72, ry: 0.52, col: pal[0] },
+    { ox: 0.58 * radius, oy: 0.2 * radius, oz: 0.04 * height, rx: 0.72, ry: 0.5, col: pal[0] },
+    { ox: -0.3 * radius, oy: 0.35 * radius, oz: 0.16 * height, rx: 0.78, ry: 0.58, col: pal[1] },
+    { ox: 0.34 * radius, oy: -0.3 * radius, oz: 0.18 * height, rx: 0.78, ry: 0.56, col: pal[2] },
+    { ox: 0.0, oy: 0.0, oz: 0.26 * height, rx: 0.84, ry: 0.62, col: pal[2] },
+    { ox: -0.18 * radius, oy: 0.08 * radius, oz: 0.36 * height, rx: 0.52, ry: 0.4, col: pal[3] },
   ];
-  for (const tier of tiers) {
-    const cCam = toCamSpace(cam, x, y, tier.z);
+  for (const lb of lobes) {
+    const cCam = toCamSpace(cam, x + lb.ox + sway, y + lb.oy, trunkTopZ + lb.oz);
     if (cCam.z <= 0.8) continue;
     const scr = projectCamPoint(cCam, W, H, focal);
-    const pr = Math.max(2.5, radius * tier.rMul * 6.2 * (38 / Math.max(cCam.z, 8)));
+    const pr = Math.max(2.6, radius * 6.4 * (38 / Math.max(cCam.z, 8)));
     ctx.beginPath();
-    ctx.arc(scr.x, scr.y, pr, 0, Math.PI * 2);
-    ctx.fillStyle = tier.col;
+    ctx.ellipse(scr.x, scr.y, pr * lb.rx, pr * lb.ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = lb.col;
     ctx.fill();
   }
 }
@@ -732,7 +737,173 @@ function draw3DTrafficLight(ctx, cam, tl, isLight, W, H, focal) {
   ctx.restore();
 }
 
-function draw3DVehicle(ctx, cam, v, isEgo, isSelected, isLight, W, H, focal) {
+function screenToGroundWorld(cam, sx, sy, W, H, focal) {
+  const nx = (sx - W * 0.5) / focal;
+  const ny = -(sy - H * 0.52) / focal;
+  // Camera-space ray direction -> world-space direction
+  const dx = cam.fx + nx * cam.rx + ny * cam.ux;
+  const dy = cam.fy + nx * cam.ry + ny * cam.uy;
+  const dz = cam.fz + nx * cam.rz + ny * cam.uz;
+  if (Math.abs(dz) < 1e-4) return null;
+  const t = -cam.camZ / dz;
+  if (t <= 1.0 || t > 480.0) return null;
+  return { x: cam.camX + t * dx, y: cam.camY + t * dy };
+}
+
+function findNearestEdge(wx, wy, edges) {
+  let best = null;
+  let bestDist = 42.0;
+  for (const edge of edges ?? []) {
+    if (!edge.shape || edge.shape.length < 2) continue;
+    for (let i = 0; i < edge.shape.length - 1; i++) {
+      const [x1, y1] = edge.shape[i];
+      const [x2, y2] = edge.shape[i + 1];
+      const d = pointToSegDist(wx, wy, x1, y1, x2, y2);
+      if (d < bestDist) {
+        bestDist = d;
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const lenSq = dx * dx + dy * dy || 1;
+        const u = Math.max(0, Math.min(1, ((wx - x1) * dx + (wy - y1) * dy) / lenSq));
+        best = { edgeId: edge.id, x: x1 + u * dx, y: y1 + u * dy, dist: d };
+      }
+    }
+  }
+  return best;
+}
+
+function drawOccupancyFlowGrid(ctx, cam, activeEgo, vehicles, buildings, mobMap, timeSec, isLight, W, H, focal) {
+  const cellW = 6.0;
+  const cellL = 6.0;
+  const latMin = -18;
+  const latMax = 18;
+  const fwdMin = -12;
+  const fwdMax = 60;
+  const rad = ((activeEgo.angle ?? 0) * Math.PI) / 180;
+  const fx = Math.sin(rad);
+  const fy = Math.cos(rad);
+  const rx = fy;
+  const ry = -fx;
+
+  const toLocal = (wx, wy) => {
+    const dx = wx - activeEgo.x;
+    const dy = wy - activeEgo.y;
+    return { lx: dx * rx + dy * ry, ly: dx * fx + dy * fy };
+  };
+
+  // Mark cells: 0=empty, 1=static/building, 2=occupied vehicle, 3=predicted flow, 4=oncoming risk
+  const cells = new Map();
+  const mark = (lx, ly, kind, vec = null) => {
+    if (lx < latMin || lx >= latMax || ly < fwdMin || ly >= fwdMax) return;
+    const ci = Math.floor((lx - latMin) / cellW);
+    const cj = Math.floor((ly - fwdMin) / cellL);
+    const key = `${ci},${cj}`;
+    const prev = cells.get(key);
+    if (!prev || kind > prev.kind || (kind === 3 && !prev.vec)) {
+      cells.set(key, { ci, cj, kind, vec: vec ?? prev?.vec });
+    }
+  };
+
+  // Nearby vehicles + oncoming risk + LSTM predicted future occupancy flow
+  for (const v of vehicles) {
+    if (v.vehicle_id === activeEgo.vehicle_id) continue;
+    const dist = Math.hypot(v.x - activeEgo.x, v.y - activeEgo.y);
+    if (dist > 85) continue;
+    const loc = toLocal(v.x, v.y);
+    const angDiff = Math.abs((((v.angle ?? 0) - (activeEgo.angle ?? 0) + 540) % 360) - 180);
+    const isOnc = angDiff >= 120;
+    mark(loc.lx, loc.ly, isOnc ? 4 : 2);
+    const m = mobMap[v.vehicle_id];
+    const preds = [m?.pred_1s, m?.pred_2s, m?.pred_3s].filter(Boolean);
+    if (preds.length > 0) {
+      let prevLoc = loc;
+      for (const p of preds) {
+        const px = typeof p.dx === "number" ? v.x + p.dx : p.x;
+        const py = typeof p.dy === "number" ? v.y + p.dy : p.y;
+        const ploc = toLocal(px, py);
+        mark(ploc.lx, ploc.ly, isOnc ? 4 : 3, { dx: ploc.lx - prevLoc.lx, dy: ploc.ly - prevLoc.ly });
+        prevLoc = ploc;
+      }
+    } else if (v.speed > 1.0) {
+      const vrad = ((v.angle ?? 0) * Math.PI) / 180;
+      const vx = Math.sin(vrad) * v.speed;
+      const vy = Math.cos(vrad) * v.speed;
+      for (const tSec of [1, 2]) {
+        const ploc = toLocal(v.x + vx * tSec, v.y + vy * tSec);
+        mark(ploc.lx, ploc.ly, isOnc ? 4 : 3, { dx: ploc.lx - loc.lx, dy: ploc.ly - loc.ly });
+      }
+    }
+  }
+
+  // Building footprint edges near Ego
+  for (const b of buildings ?? []) {
+    if (b.kind === "park" || !b.shape) continue;
+    for (const [bx, by] of b.shape) {
+      if ((bx - activeEgo.x) ** 2 + (by - activeEgo.y) ** 2 > 75 * 75) continue;
+      const loc = toLocal(bx, by);
+      mark(loc.lx, loc.ly, 1);
+    }
+  }
+
+  // Subtle base Ego occupancy grid wireframe
+  const gridCol = isLight ? "rgba(14, 116, 144, 0.14)" : "rgba(34, 211, 238, 0.10)";
+  for (let lx = latMin; lx <= latMax; lx += cellW) {
+    drawWorldLine(
+      ctx, cam,
+      localToWorld(activeEgo.x, activeEgo.y, activeEgo.angle ?? 0, lx, fwdMin, 0.03),
+      localToWorld(activeEgo.x, activeEgo.y, activeEgo.angle ?? 0, lx, fwdMax, 0.03),
+      gridCol, 0.7, null, W, H, focal
+    );
+  }
+  for (let ly = fwdMin; ly <= fwdMax; ly += cellL) {
+    drawWorldLine(
+      ctx, cam,
+      localToWorld(activeEgo.x, activeEgo.y, activeEgo.angle ?? 0, latMin, ly, 0.03),
+      localToWorld(activeEgo.x, activeEgo.y, activeEgo.angle ?? 0, latMax, ly, 0.03),
+      gridCol, 0.7, null, W, H, focal
+    );
+  }
+
+  const pulse = 0.78 + 0.22 * Math.sin(timeSec * 5.0);
+  for (const cell of cells.values()) {
+    const x0 = latMin + cell.ci * cellW;
+    const y0 = fwdMin + cell.cj * cellL;
+    const pt = (lx, ly, lz) => localToWorld(activeEgo.x, activeEgo.y, activeEgo.angle ?? 0, lx, ly, lz);
+    const pad = 0.35;
+    let fill = "rgba(148, 163, 184, 0.16)";
+    let stroke = "rgba(148, 163, 184, 0.35)";
+    let topZ = 0.18;
+    if (cell.kind === 2) {
+      fill = "rgba(239, 68, 68, 0.26)";
+      stroke = "rgba(248, 113, 113, 0.85)";
+      topZ = 0.42;
+    } else if (cell.kind === 3) {
+      fill = "rgba(6, 182, 212, 0.19)";
+      stroke = "rgba(34, 211, 238, 0.62)";
+      topZ = 0.14;
+    } else if (cell.kind === 4) {
+      fill = `rgba(251, 146, 60, ${(0.24 * pulse).toFixed(2)})`;
+      stroke = "rgba(253, 186, 116, 0.9)";
+      topZ = 0.32;
+    }
+    fillWorldPoly(
+      ctx, cam,
+      [pt(x0 + pad, y0 + pad, topZ), pt(x0 + cellW - pad, y0 + pad, topZ), pt(x0 + cellW - pad, y0 + cellL - pad, topZ), pt(x0 + pad, y0 + cellL - pad, topZ)],
+      fill, stroke, 1.0, W, H, focal
+    );
+    // Occupancy flow velocity arrow
+    if (cell.vec && Math.hypot(cell.vec.dx, cell.vec.dy) > 0.3) {
+      const m = Math.hypot(cell.vec.dx, cell.vec.dy);
+      const ax = (cell.vec.dx / m) * 2.0;
+      const ay = (cell.vec.dy / m) * 2.0;
+      const cx = x0 + cellW * 0.5;
+      const cy = y0 + cellL * 0.5;
+      drawWorldLine(ctx, cam, pt(cx - ax * 0.5, cy - ay * 0.5, topZ + 0.04), pt(cx + ax, cy + ay, topZ + 0.04), cell.kind === 4 ? "#fed7aa" : "#67e8f9", 1.5, null, W, H, focal);
+    }
+  }
+}
+
+function draw3DVehicle(ctx, cam, v, isEgo, isSelected, timeSec, egoManeuver, isLight, W, H, focal) {
   const angle = v.angle ?? 0;
   const vType = v.vehicle_type ?? "car";
   const isBus = !isEgo && vType === "bus";
@@ -783,20 +954,55 @@ function draw3DVehicle(ctx, cam, v, isEgo, isSelected, isLight, W, H, focal) {
   if (!isLight && !v.parkedOnly && (v.speed > 0.3 || isEgo)) {
     fillWorldPoly(
       ctx, cam,
-      [pt(-hw * 0.72, hl, 0.04), pt(hw * 0.72, hl, 0.04), pt(hw * 2.1, hl + 9.5, 0.04), pt(-hw * 2.1, hl + 9.5, 0.04)],
-      isEgo ? "rgba(254, 249, 195, 0.16)" : "rgba(254, 249, 195, 0.08)",
+      [pt(-hw * 0.72, hl, 0.04), pt(hw * 0.72, hl, 0.04), pt(hw * 2.4, hl + 12.5, 0.04), pt(-hw * 2.4, hl + 12.5, 0.04)],
+      isEgo ? "rgba(254, 249, 195, 0.19)" : "rgba(254, 249, 195, 0.08)",
       null, 0, W, H, focal
     );
   }
 
-  // Ground shadow
+  // Brake-light ground reflection cone when slowing or stopped
+  if (!v.parkedOnly && isBraking) {
+    fillWorldPoly(
+      ctx, cam,
+      [pt(-hw * 0.9, -hl, 0.04), pt(hw * 0.9, -hl, 0.04), pt(hw * 1.45, -hl - 3.6, 0.04), pt(-hw * 1.45, -hl - 3.6, 0.04)],
+      "rgba(239, 68, 68, 0.24)",
+      null, 0, W, H, focal
+    );
+  }
+
+  // Zero-Trust Security Quarantine warning ring
+  if (!v.parkedOnly && v.security?.status === "QUARANTINED") {
+    const qPulse = 1.0 + 0.15 * Math.sin(timeSec * 8.0);
+    const qr = (hw + 1.2) * qPulse;
+    const ql = (hl + 1.0) * qPulse;
+    fillWorldPoly(
+      ctx, cam,
+      [pt(-qr, -ql, 0.06), pt(qr, -ql, 0.06), pt(qr, ql, 0.06), pt(-qr, ql, 0.06)],
+      "rgba(239, 68, 68, 0.20)",
+      "#ef4444",
+      2.2, W, H, focal
+    );
+  }
+
+  // Directional ground contact shadow
   fillWorldPoly(
     ctx, cam,
-    [pt(-hw * 1.12, -hl * 1.06, 0.03), pt(hw * 1.12, -hl * 1.06, 0.03), pt(hw * 1.12, hl * 1.08, 0.03), pt(-hw * 1.12, hl * 1.08, 0.03)],
-    isEgo ? "rgba(6, 182, 212, 0.25)" : isLight ? "rgba(15, 23, 42, 0.22)" : "rgba(0, 0, 0, 0.48)",
-    isEgo ? "rgba(6, 182, 212, 0.65)" : null,
+    [pt(-hw * 1.15, -hl * 1.08, 0.03), pt(hw * 1.18, -hl * 1.08, 0.03), pt(hw * 1.22, hl * 1.06, 0.03), pt(-hw * 1.08, hl * 1.06, 0.03)],
+    isEgo ? "rgba(6, 182, 212, 0.26)" : isLight ? "rgba(15, 23, 42, 0.26)" : "rgba(0, 0, 0, 0.56)",
+    isEgo ? "rgba(6, 182, 212, 0.72)" : null,
     1.2, W, H, focal
   );
+
+  // 4 dark tire contact pads extending slightly below chassis corners
+  const wheelW = 0.26;
+  const wheelL = 0.42;
+  for (const [wx, wy] of [[-hw * 0.94, hl * 0.62], [hw * 0.94, hl * 0.62], [-hw * 0.94, -hl * 0.62], [hw * 0.94, -hl * 0.62]]) {
+    fillWorldPoly(
+      ctx, cam,
+      [pt(wx - wheelW * 0.5, wy - wheelL, 0.05), pt(wx + wheelW * 0.5, wy - wheelL, 0.05), pt(wx + wheelW * 0.5, wy + wheelL, 0.05), pt(wx - wheelW * 0.5, wy + wheelL, 0.05)],
+      "#090d16", null, 0, W, H, focal
+    );
+  }
 
   const camRelLeft = toCamSpace(cam, ...pt(-hw, 0, 0.5));
   const camRelRight = toCamSpace(cam, ...pt(hw, 0, 0.5));
@@ -855,15 +1061,37 @@ function draw3DVehicle(ctx, cam, v, isEgo, isSelected, isLight, W, H, focal) {
     const tailColor = isBraking ? "#ff2e2e" : "#b91c1c";
     fillWorldPoly(ctx, cam, [pt(-hw * 0.88, -hl - 0.02, 0.52), pt(-hw * 0.35, -hl - 0.02, 0.52), pt(-hw * 0.35, -hl - 0.02, 0.68), pt(-hw * 0.88, -hl - 0.02, 0.68)], tailColor, null, 0, W, H, focal);
     fillWorldPoly(ctx, cam, [pt(hw * 0.35, -hl - 0.02, 0.52), pt(hw * 0.88, -hl - 0.02, 0.52), pt(hw * 0.88, -hl - 0.02, 0.68), pt(hw * 0.35, -hl - 0.02, 0.68)], tailColor, null, 0, W, H, focal);
+
+    // Side mirrors
+    fillWorldPoly(ctx, cam, [pt(-hw - 0.16, hl * 0.24, hBelt), pt(-hw, hl * 0.24, hBelt), pt(-hw, hl * 0.38, hBelt + 0.14), pt(-hw - 0.16, hl * 0.38, hBelt + 0.14)], bodySide, null, 0, W, H, focal);
+    fillWorldPoly(ctx, cam, [pt(hw, hl * 0.24, hBelt), pt(hw + 0.16, hl * 0.24, hBelt), pt(hw + 0.16, hl * 0.38, hBelt + 0.14), pt(hw, hl * 0.38, hBelt + 0.14)], bodySide, null, 0, W, H, focal);
+
+    // Animated amber turn-signal blinkers on Ego when LSTM forecasts a turn
+    const blinkOn = Math.floor(timeSec * 3.0) % 2 === 0;
+    if (isEgo && blinkOn && (egoManeuver === "TURNING_LEFT" || egoManeuver === "TURNING_RIGHT")) {
+      const sideSign = egoManeuver === "TURNING_RIGHT" ? 1 : -1;
+      const bx0 = sideSign > 0 ? hw * 0.68 : -hw * 0.94;
+      const bx1 = sideSign > 0 ? hw * 0.94 : -hw * 0.68;
+      fillWorldPoly(ctx, cam, [pt(bx0, -hl - 0.04, 0.54), pt(bx1, -hl - 0.04, 0.54), pt(bx1, -hl - 0.04, 0.7), pt(bx0, -hl - 0.04, 0.7)], "#fbbf24", null, 0, W, H, focal);
+      fillWorldPoly(ctx, cam, [pt(bx0, hl + 0.04, 0.54), pt(bx1, hl + 0.04, 0.54), pt(bx1, hl + 0.04, 0.7), pt(bx0, hl + 0.04, 0.7)], "#fbbf24", null, 0, W, H, focal);
+    }
+
+    // Subtle EV cyan roof accent bar
+    if (vType === "ev" || isEgo) {
+      fillWorldPoly(ctx, cam, [pt(-hw * 0.52, -hl * 0.98, hBelt + 0.02), pt(hw * 0.52, -hl * 0.98, hBelt + 0.02), pt(hw * 0.52, -hl * 0.92, hBelt + 0.02), pt(-hw * 0.52, -hl * 0.92, hBelt + 0.02)], "#22d3ee", null, 0, W, H, focal);
+    }
   }
 
   // Floating pill badge (skipped on stationary parked cars; shown as PARKING/EXITING on active bay cars)
   if (!v.parkedOnly && !v.hideLabel) {
     const headCam = toCamSpace(cam, v.x, v.y, hRoof + 0.9);
-    if (headCam.z > 2 && headCam.z < 120) {
+    if (headCam.z > 2 && headCam.z < 92) {
       const scr = projectCamPoint(headCam, W, H, focal);
+      const isQuarantined = v.security?.status === "QUARANTINED";
       const label = v.parkLabel
         ? `P · ${v.parkLabel}`
+        : isQuarantined
+        ? `⚠ ${v.vehicle_id} · QUARANTINED`
         : isEgo
         ? `EGO · ${v.vehicle_id}`
         : `${v.vehicle_id} · ${(v.speed * 3.6).toFixed(0)} km/h`;
@@ -872,14 +1100,18 @@ function draw3DVehicle(ctx, cam, v, isEgo, isSelected, isLight, W, H, focal) {
       const tw = ctx.measureText(label).width;
       const px = scr.x - tw / 2 - 6;
       const py = scr.y - 16;
-      ctx.fillStyle = v.parkLabel
+      ctx.fillStyle = isQuarantined
+        ? "rgba(153, 27, 27, 0.94)"
+        : v.parkLabel
         ? "rgba(37, 99, 235, 0.9)"
         : isEgo
         ? "rgba(6, 182, 212, 0.92)"
         : isLight
         ? "rgba(255, 255, 255, 0.92)"
-        : "rgba(8, 16, 30, 0.8)";
-      ctx.strokeStyle = v.parkLabel
+        : "rgba(8, 16, 30, 0.82)";
+      ctx.strokeStyle = isQuarantined
+        ? "#fca5a5"
+        : v.parkLabel
         ? "#93c5fd"
         : isEgo
         ? "#a5f3fc"
@@ -891,7 +1123,7 @@ function draw3DVehicle(ctx, cam, v, isEgo, isSelected, isLight, W, H, focal) {
       ctx.roundRect(px, py, tw + 12, 16, 4);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = v.parkLabel ? "#eff6ff" : isEgo ? "#042f2e" : isLight ? "#0f172a" : "#e2e8f0";
+      ctx.fillStyle = isQuarantined ? "#fee2e2" : v.parkLabel ? "#eff6ff" : isEgo ? "#042f2e" : isLight ? "#0f172a" : "#e2e8f0";
       ctx.fillText(label, px + 6, py + 11.5);
       ctx.restore();
     }
@@ -914,16 +1146,26 @@ export default function PerspectiveTwin3D({
   selected,
   onSelect,
   simulationTime,
+  apiUrl = "http://127.0.0.1:8000",
   theme = "dark",
 }) {
   const canvasRef = useRef(null);
   const [camPerspective, setCamPerspective] = useState("chase"); // 'chase' | 'iso'
   const [showLstmRibbon, setShowLstmRibbon] = useState(true);
+  const [showOccupancy, setShowOccupancy] = useState(true);
   const [showBeams, setShowBeams] = useState(true);
   const [showRsuTowers, setShowRsuTowers] = useState(true);
   const [showBuildings, setShowBuildings] = useState(true);
   const [showTrees, setShowTrees] = useState(true);
   const [showParking, setShowParking] = useState(true);
+  const [tapToGoMode, setTapToGoMode] = useState(false);
+  const [tapTarget, setTapTarget] = useState(null);
+  const [tapNotice, setTapNotice] = useState("");
+  const lastCamRef = useRef(null);
+  const tapTargetRef = useRef(null);
+  useEffect(() => {
+    tapTargetRef.current = tapTarget;
+  }, [tapTarget]);
 
   // Precompute deterministic city props once per network change for smooth 60 FPS
   const cityProps = useMemo(() => buildCityProps(network), [network]);
@@ -1101,18 +1343,31 @@ export default function PerspectiveTwin3D({
       // 1. Sky / ground horizon gradient
       const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
       if (isLight) {
-        bgGrad.addColorStop(0, "#cde0f5");
-        bgGrad.addColorStop(0.36, "#eaf2fb");
-        bgGrad.addColorStop(0.54, "#f4f7fb");
-        bgGrad.addColorStop(1, "#e2ebf5");
+        bgGrad.addColorStop(0, "#b8d5f2");
+        bgGrad.addColorStop(0.32, "#e3eefb");
+        bgGrad.addColorStop(0.50, "#f5f8fc");
+        bgGrad.addColorStop(1, "#dde7f3");
       } else {
-        bgGrad.addColorStop(0, "#050914");
-        bgGrad.addColorStop(0.36, "#0b1426");
-        bgGrad.addColorStop(0.54, "#101b30");
-        bgGrad.addColorStop(1, "#09101d");
+        bgGrad.addColorStop(0, "#030712");
+        bgGrad.addColorStop(0.30, "#091529");
+        bgGrad.addColorStop(0.49, "#11223d");
+        bgGrad.addColorStop(1, "#060b14");
       }
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
+
+      // Subtle atmospheric horizon glow + distant skyline silhouette
+      const horizY = H * 0.43;
+      const horizGlow = ctx.createRadialGradient(W * 0.5, horizY, 10, W * 0.5, horizY, W * 0.55);
+      if (isLight) {
+        horizGlow.addColorStop(0, "rgba(255, 251, 235, 0.55)");
+        horizGlow.addColorStop(1, "rgba(255, 251, 235, 0)");
+      } else {
+        horizGlow.addColorStop(0, "rgba(14, 165, 233, 0.14)");
+        horizGlow.addColorStop(1, "rgba(14, 165, 233, 0)");
+      }
+      ctx.fillStyle = horizGlow;
+      ctx.fillRect(0, 0, W, H * 0.65);
 
       if (!activeEgo) {
         ctx.fillStyle = "#64748b";
@@ -1161,6 +1416,7 @@ export default function PerspectiveTwin3D({
               st.camY + dirY * 14.0,
               0.0
             );
+      lastCamRef.current = { cam, W, H, focal };
 
       // 2. Ground radar grid
       const gridStep = 20;
@@ -1305,10 +1561,14 @@ export default function PerspectiveTwin3D({
         }
       }
 
-      // 6. LSTM Future Drive Path Ribbon anchored to live interpolated Ego Vehicle
+      // 6. Ego Occupancy & Flow Grid + Animated Floating 3D Navigation Chevrons
       const mobMap = {};
       for (const m of mobList ?? []) mobMap[m.vehicle_id] = m;
       const egoMob = mobMap[activeEgo.vehicle_id];
+
+      if (showOccupancy) {
+        drawOccupancyFlowGrid(ctx, cam, activeEgo, smoothVehs, net?.buildings, mobMap, timeSec, isLight, W, H, focal);
+      }
 
       if (showLstmRibbon && egoMob) {
         const rawSteps = [egoMob.pred_1s, egoMob.pred_2s, egoMob.pred_3s, egoMob.pred_4s, egoMob.pred_5s].filter(Boolean);
@@ -1319,7 +1579,16 @@ export default function PerspectiveTwin3D({
             const py = typeof p.dy === "number" ? activeEgo.y + p.dy : p.y;
             if (Number.isFinite(px) && Number.isFinite(py)) pathPts.push([px, py]);
           }
-          const ribbonHalf = 0.85;
+          const man = egoMob.maneuver ?? "CRUISING";
+          const railRgb =
+            man === "STOPPING"
+              ? "239, 68, 68"
+              : man === "BRAKING"
+              ? "245, 158, 11"
+              : man === "TURNING_LEFT" || man === "TURNING_RIGHT"
+              ? "52, 211, 153"
+              : "6, 182, 212";
+          const ribbonHalf = 0.92;
           for (let i = 0; i < pathPts.length - 1; i++) {
             const [ax, ay] = pathPts[i];
             const [bx, by] = pathPts[i + 1];
@@ -1329,42 +1598,87 @@ export default function PerspectiveTwin3D({
             if (len < 0.15) continue;
             const nx = (-dy / len) * ribbonHalf;
             const ny = (dx / len) * ribbonHalf;
-            const fade = Math.max(0.14, 0.44 - i * 0.065);
+            const fade = Math.max(0.11, 0.34 - i * 0.05);
             fillWorldPoly(
               ctx, cam,
-              [[ax - nx, ay - ny, 0.045], [ax + nx, ay + ny, 0.045], [bx + nx, by + ny, 0.045], [bx - nx, by - ny, 0.045]],
-              `rgba(6, 182, 212, ${fade.toFixed(2)})`, "rgba(34, 211, 238, 0.82)", 1.3, W, H, focal
+              [[ax - nx, ay - ny, 0.05], [ax + nx, ay + ny, 0.05], [bx + nx, by + ny, 0.05], [bx - nx, by - ny, 0.05]],
+              `rgba(${railRgb}, ${fade.toFixed(2)})`, null, 0, W, H, focal
             );
-          }
-          // Horizon milestone dots (t+1s..t+5s)
-          for (let i = 1; i < pathPts.length; i++) {
-            const hCam = toCamSpace(cam, pathPts[i][0], pathPts[i][1], 0.14);
-            if (hCam.z > 1) {
-              const hs = projectCamPoint(hCam, W, H, focal);
-              ctx.beginPath();
-              ctx.arc(hs.x, hs.y, i === pathPts.length - 1 ? 4.2 : 2.7, 0, Math.PI * 2);
-              ctx.fillStyle = "#22d3ee";
-              ctx.fill();
-              if (i === pathPts.length - 1 && egoMob.maneuver) {
-                const tipLbl = `t+5s · ${egoMob.maneuver.replace("_", " ")}`;
-                ctx.save();
-                ctx.font = "700 9.5px 'JetBrains Mono', monospace";
-                const tw = ctx.measureText(tipLbl).width;
-                const tx = hs.x - (tw + 10) * 0.5;
-                const ty = hs.y - 22;
-                ctx.fillStyle = "rgba(8, 51, 68, 0.88)";
-                ctx.strokeStyle = "#22d3ee";
-                ctx.lineWidth = 1;
-                ctx.beginPath();
-                ctx.roundRect(tx, ty, tw + 10, 15, 4);
-                ctx.fill();
-                ctx.stroke();
-                ctx.fillStyle = "#cffafe";
-                ctx.fillText(tipLbl, tx + 5, ty + 10.5);
-                ctx.restore();
-              }
+            // Glowing side guide rails
+            drawWorldLine(ctx, cam, [ax - nx, ay - ny, 0.06], [bx - nx, by - ny, 0.06], `rgba(${railRgb}, 0.85)`, 2.0, null, W, H, focal);
+            drawWorldLine(ctx, cam, [ax + nx, ay + ny, 0.06], [bx + nx, by + ny, 0.06], `rgba(${railRgb}, 0.85)`, 2.0, null, W, H, focal);
+
+            // Animated floating 3D forward navigation chevrons (>>>) scrolling along the path
+            const phase = (timeSec * 1.4) % 1.0;
+            for (const baseU of [0.22, 0.72]) {
+              const u = (baseU + phase) % 1.0;
+              const cx = ax + dx * u;
+              const cy = ay + dy * u;
+              const ux = dx / len;
+              const uy = dy / len;
+              const tipZ = 0.24;
+              const wingBack = 0.9;
+              drawWorldLine(ctx, cam, [cx - ux * wingBack - nx * 0.65, cy - uy * wingBack - ny * 0.65, tipZ], [cx, cy, tipZ], `rgba(${railRgb}, 0.95)`, 2.2, null, W, H, focal);
+              drawWorldLine(ctx, cam, [cx - ux * wingBack + nx * 0.65, cy - uy * wingBack + ny * 0.65, tipZ], [cx, cy, tipZ], `rgba(${railRgb}, 0.95)`, 2.2, null, W, H, focal);
             }
           }
+          // Horizon tip marker (raised slightly to avoid overlapping vehicle labels)
+          const tipPt = pathPts[pathPts.length - 1];
+          const hCam = toCamSpace(cam, tipPt[0], tipPt[1], 1.25);
+          if (hCam.z > 1) {
+            const hs = projectCamPoint(hCam, W, H, focal);
+            const tipLbl = `t+5s · ${man.replace("_", " ")}`;
+            ctx.save();
+            ctx.font = "700 9.5px 'JetBrains Mono', monospace";
+            const tw = ctx.measureText(tipLbl).width;
+            const tx = hs.x - (tw + 10) * 0.5;
+            const ty = hs.y - 16;
+            ctx.fillStyle = "rgba(8, 51, 68, 0.90)";
+            ctx.strokeStyle = `rgb(${railRgb})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(tx, ty, tw + 10, 15, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#ecfeff";
+            ctx.fillText(tipLbl, tx + 5, ty + 10.5);
+            ctx.restore();
+          }
+        }
+      }
+
+      // 6B. Interactive "Tap-to-Go" animated destination beacon pin on road
+      const tgt = tapTargetRef.current;
+      if (tgt) {
+        const ringR = 2.6 + 1.1 * Math.sin(timeSec * 4.5);
+        const segs = 12;
+        for (let s = 0; s < segs; s++) {
+          const a0 = (s * 2 * Math.PI) / segs;
+          const a1 = ((s + 1) * 2 * Math.PI) / segs;
+          drawWorldLine(ctx, cam, [tgt.x + Math.cos(a0) * ringR, tgt.y + Math.sin(a0) * ringR, 0.14], [tgt.x + Math.cos(a1) * ringR, tgt.y + Math.sin(a1) * ringR, 0.14], "#10b981", 2.4, null, W, H, focal);
+        }
+        drawWorldLine(ctx, cam, [tgt.x, tgt.y, 0.1], [tgt.x, tgt.y, 6.2], "#34d399", 2.4, null, W, H, focal);
+        const pCam = toCamSpace(cam, tgt.x, tgt.y, 6.5);
+        if (pCam.z > 1) {
+          const ps = projectCamPoint(pCam, W, H, focal);
+          ctx.save();
+          ctx.fillStyle = "#059669";
+          ctx.strokeStyle = "#ecfdf5";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(ps.x, ps.y, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.font = "700 10px 'JetBrains Mono', monospace";
+          const lbl = `TARGET · ${tgt.edgeId}`;
+          const tw = ctx.measureText(lbl).width;
+          ctx.fillStyle = "rgba(6, 78, 59, 0.92)";
+          ctx.beginPath();
+          ctx.roundRect(ps.x - (tw + 10) * 0.5, ps.y - 24, tw + 10, 15, 4);
+          ctx.fill();
+          ctx.fillStyle = "#d1fae5";
+          ctx.fillText(lbl, ps.x - tw * 0.5, ps.y - 13.5);
+          ctx.restore();
         }
       }
 
@@ -1488,7 +1802,7 @@ export default function PerspectiveTwin3D({
         if (item.kind === "building") {
           draw3DBuilding(ctx, cam, item.b, isLight, W, H, focal);
         } else if (item.kind === "tree") {
-          draw3DTree(ctx, cam, item.tree, isLight, W, H, focal);
+          draw3DTree(ctx, cam, item.tree, timeSec, isLight, W, H, focal);
         } else if (item.kind === "lamp") {
           draw3DStreetlight(ctx, cam, item.lamp, isLight, W, H, focal);
         } else if (item.kind === "parkSign") {
@@ -1499,7 +1813,7 @@ export default function PerspectiveTwin3D({
           const { v } = item;
           const isEgo = !v.parkedOnly && !v.isStaticParked && v.vehicle_id === activeEgo.vehicle_id;
           const isSel = !v.parkedOnly && !v.isStaticParked && sel?.vehicle_id === v.vehicle_id;
-          const res = draw3DVehicle(ctx, cam, v, isEgo, isSel, isLight, W, H, focal);
+          const res = draw3DVehicle(ctx, cam, v, isEgo, isSel, timeSec, egoMob?.maneuver, isLight, W, H, focal);
           if (res?.screenPt) {
             hitboxes.push({ id: v.vehicle_id, raw: v, x: res.screenPt.x, y: res.screenPt.y });
           }
@@ -1558,6 +1872,19 @@ export default function PerspectiveTwin3D({
               my,
               midZ,
             });
+            // Animated wireless packet pulse along oncoming beam
+            const pu = (timeSec * 0.95) % 1.0;
+            const px = a.x + (b.x - a.x) * pu;
+            const py = a.y + (b.y - a.y) * pu;
+            const pz = za + (midZ - za) * (1 - Math.abs(pu * 2 - 1));
+            const pCam = toCamSpace(cam, px, py, pz);
+            if (pCam.z > 1) {
+              const ps = projectCamPoint(pCam, W, H, focal);
+              ctx.beginPath();
+              ctx.arc(ps.x, ps.y, 3.2, 0, Math.PI * 2);
+              ctx.fillStyle = "#ffedd5";
+              ctx.fill();
+            }
           }
         }
 
@@ -1596,6 +1923,15 @@ export default function PerspectiveTwin3D({
             const za = activeFlow.path[i].startsWith("RSU-") ? 6.8 : 2.1;
             const zb = activeFlow.path[i + 1].startsWith("RSU-") ? 6.8 : 2.1;
             drawWorldLine(ctx, cam, [na.x, na.y, za], [nb.x, nb.y, zb], "#d946ef", 3.0, null, W, H, focal);
+            const pu = (timeSec * 1.15 + i * 0.3) % 1.0;
+            const pCam = toCamSpace(cam, na.x + (nb.x - na.x) * pu, na.y + (nb.y - na.y) * pu, za + (zb - za) * pu);
+            if (pCam.z > 1) {
+              const ps = projectCamPoint(pCam, W, H, focal);
+              ctx.beginPath();
+              ctx.arc(ps.x, ps.y, 3.6, 0, Math.PI * 2);
+              ctx.fillStyle = "#fae8ff";
+              ctx.fill();
+            }
           }
         }
       }
@@ -1606,13 +1942,42 @@ export default function PerspectiveTwin3D({
 
     rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [camPerspective, showLstmRibbon, showBeams, showRsuTowers, showBuildings, showTrees, showParking, theme]);
+  }, [camPerspective, showLstmRibbon, showOccupancy, showBeams, showRsuTowers, showBuildings, showTrees, showParking, theme]);
 
-  const handleCanvasClick = (e) => {
+  const handleCanvasClick = async (e) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     const cx = e.clientX - rect.left;
     const cy = e.clientY - rect.top;
+
+    // Interactive "Tap-to-Go" mode projects click onto road plane (z=0) & reroutes Ego via TraCI
+    if (tapToGoMode && egoId && lastCamRef.current) {
+      const { cam, W, H, focal } = lastCamRef.current;
+      const gPt = screenToGroundWorld(cam, cx, cy, W, H, focal);
+      if (gPt) {
+        const hit = findNearestEdge(gPt.x, gPt.y, dataRef.current.network?.edges);
+        if (hit) {
+          setTapTarget({ edgeId: hit.edgeId, x: hit.x, y: hit.y });
+          setTapNotice(`Sending ${egoId} → ${hit.edgeId}…`);
+          try {
+            const res = await fetch(`${apiUrl}/api/vehicles/${encodeURIComponent(egoId)}/reroute`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ target_edge: hit.edgeId }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || "Reroute failed");
+            setTapNotice(`✓ Tap-to-Go: ${egoId} → edge ${hit.edgeId}`);
+          } catch (err) {
+            setTapNotice(`⚠ ${err.message}`);
+          }
+          return;
+        }
+      }
+      setTapNotice("Click closer to a road or intersection.");
+      return;
+    }
+
     let best = null;
     let bestDist = 28;
     for (const hb of screenHitboxesRef.current) {
@@ -1753,6 +2118,17 @@ export default function PerspectiveTwin3D({
           </button>
         </div>
         <button
+          className={`twin-layer-chip${tapToGoMode ? " twin-layer-chip--on" : ""}`}
+          style={tapToGoMode ? { borderColor: "#10b981", color: "#34d399" } : undefined}
+          onClick={() => {
+            setTapToGoMode((v) => !v);
+            setTapNotice("");
+          }}
+          title="Click any road in 3D view to send a live Tap-to-Go detour to the Ego vehicle"
+        >
+          ◎ Tap-to-Go: {tapToGoMode ? "ON" : "OFF"}
+        </button>
+        <button
           className="twin-layer-chip"
           onClick={() => {
             orbitRef.current = { yawOffset: 0, pitchOffset: 0, zoom: 1.0 };
@@ -1760,6 +2136,14 @@ export default function PerspectiveTwin3D({
         >
           ⌖ Reset Camera
         </button>
+        {tapNotice && (
+          <div
+            className="twin-layer-chip"
+            style={{ background: "rgba(6, 78, 59, 0.92)", borderColor: "#34d399", color: "#ecfdf5" }}
+          >
+            {tapNotice}
+          </div>
+        )}
       </div>
 
       {/* Bottom layer toggles */}
@@ -1768,7 +2152,13 @@ export default function PerspectiveTwin3D({
           className={`twin-layer-chip${showLstmRibbon ? " twin-layer-chip--on" : ""}`}
           onClick={() => setShowLstmRibbon((v) => !v)}
         >
-          ● LSTM Drive Path
+          ● 3D Chevrons
+        </button>
+        <button
+          className={`twin-layer-chip${showOccupancy ? " twin-layer-chip--on" : ""}`}
+          onClick={() => setShowOccupancy((v) => !v)}
+        >
+          ● Occupancy Flow
         </button>
         <button
           className={`twin-layer-chip${showBeams ? " twin-layer-chip--on" : ""}`}

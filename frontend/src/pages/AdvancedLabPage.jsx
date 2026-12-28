@@ -34,9 +34,11 @@ export default function AdvancedLabPage({
   const gridCol = isLight ? "#e2e8f0" : "#1e3050";
   const tickCol = isLight ? "#475569" : "#8fa8c8";
 
-  const [tab, setTab] = useState("scalability"); // 'scalability' | 'ryu' | 'security'
+  const [tab, setTab] = useState("scalability"); // 'scalability' | 'ryu' | 'security' | 'shadow'
   const [scalability, setScalability] = useState(null);
   const [security, setSecurity] = useState(null);
+  const [shadowReport, setShadowReport] = useState(null);
+  const [runningShadow, setRunningShadow] = useState(false);
   const [notice, setNotice] = useState(null);
 
   // Ryu controls
@@ -73,7 +75,17 @@ export default function AdvancedLabPage({
         console.debug("Tier 2 Lab poll failed:", err);
       }
     };
-    const kick = setTimeout(poll, 0);
+    const kick = setTimeout(() => {
+      poll();
+      fetch(`${apiUrl}/api/twin/replay-gate`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (alive && d) setShadowReport(d);
+        })
+        .catch((err) => {
+          console.debug("Shadow replay gate fetch failed:", err);
+        });
+    }, 0);
     const t = setInterval(poll, 1200);
     return () => {
       alive = false;
@@ -178,6 +190,25 @@ export default function AdvancedLabPage({
     }
   }
 
+  async function runShadowGate() {
+    setRunningShadow(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`${apiUrl}/api/twin/replay-gate`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Shadow Replay Gate failed");
+      setShadowReport(data);
+      setNotice({
+        err: data.verdict !== "PROMOTE",
+        msg: `Shadow Replay Gate complete — Verdict: ${data.verdict} (${data.scenarios_passed}/${data.scenarios_total} edge cases passed).`,
+      });
+    } catch (err) {
+      setNotice({ err: true, msg: err.message });
+    } finally {
+      setRunningShadow(false);
+    }
+  }
+
   async function clearAttacks(vehicleId = null) {
     setBusySec(true);
     setNotice(null);
@@ -247,6 +278,12 @@ export default function AdvancedLabPage({
             onClick={() => setTab("security")}
           >
             🛡 Zero-Trust Security ({security?.quarantined_count ?? 0})
+          </button>
+          <button
+            className={`t2-tab${tab === "shadow" ? " t2-tab--active" : ""}`}
+            onClick={() => setTab("shadow")}
+          >
+            ☁ Shadow Gate
           </button>
         </div>
       </div>
@@ -750,6 +787,103 @@ export default function AdvancedLabPage({
               </div>
             </div>
           </div>
+        </>
+      )}
+
+      {/* TAB 4: MINI CLOUD TWIN — SHADOW REPLAY GATE */}
+      {tab === "shadow" && (
+        <>
+          <div className="panel">
+            <div className="panel__head panel__head--row">
+              <div>
+                <h2 className="panel__title">Mini &ldquo;Cloud Twin&rdquo; Edge-Case Shadow Replay Gate</h2>
+                <p className="panel__sub">
+                  Replays 5 hazardous V2X edge cases (gridlock braking, oncoming plume, RSU blackout, GPS spoof, Sybil flood) before promoting policy weights
+                </p>
+              </div>
+              <button className="btn-primary btn-sm" disabled={runningShadow} onClick={runShadowGate}>
+                {runningShadow ? "Replaying 5 Scenarios…" : "▶ Run Shadow Replay Gate"}
+              </button>
+            </div>
+          </div>
+
+          {shadowReport?.scenarios?.length > 0 && (
+            <>
+              <div className="t2-kpi-row">
+                <div
+                  className="t2-kpi"
+                  style={{ "--t2-accent": shadowReport.verdict === "PROMOTE" ? "#22c55e" : "#f59e0b" }}
+                >
+                  <span>Rollout Verdict</span>
+                  <strong style={{ color: shadowReport.verdict === "PROMOTE" ? "var(--accent-green)" : "var(--accent-amber)" }}>
+                    {shadowReport.verdict}
+                  </strong>
+                  <small>{shadowReport.scenarios_passed} / {shadowReport.scenarios_total} scenarios passed</small>
+                </div>
+                <div className="t2-kpi" style={{ "--t2-accent": "#06b6d4" }}>
+                  <span>Avg PDR Delta</span>
+                  <strong>{shadowReport.avg_pdr_delta >= 0 ? "+" : ""}{(shadowReport.avg_pdr_delta * 100).toFixed(2)}%</strong>
+                  <small>Candidate vs Baseline ETX</small>
+                </div>
+                <div className="t2-kpi" style={{ "--t2-accent": "#a855f7" }}>
+                  <span>Avg Stability Delta</span>
+                  <strong>{shadowReport.avg_stability_delta >= 0 ? "+" : ""}{(shadowReport.avg_stability_delta * 100).toFixed(2)}%</strong>
+                  <small>Multi-hop link continuity</small>
+                </div>
+                <div className="t2-kpi" style={{ "--t2-accent": "#ef4444" }}>
+                  <span>Baseline Failures Caught</span>
+                  <strong>{shadowReport.total_failures_caught}</strong>
+                  <small>Blocked by Twin Verification Gate</small>
+                </div>
+              </div>
+
+              <div className="panel">
+                <div className="panel__head">
+                  <h2 className="panel__title">Edge-Case Replay Results</h2>
+                  <p className="panel__sub">Model candidate: <span className="mono">{shadowReport.model_version}</span></p>
+                </div>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Edge Case Scenario</th>
+                        <th>Base PDR</th>
+                        <th>Cand PDR</th>
+                        <th>Base Stab</th>
+                        <th>Cand Stab</th>
+                        <th>Failures Caught</th>
+                        <th>Attack Blocked</th>
+                        <th>Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shadowReport.scenarios.map((s) => (
+                        <tr key={s.scenario}>
+                          <td>
+                            <strong>{s.scenario}</strong>
+                            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{s.description}</div>
+                          </td>
+                          <td className="mono">{(s.baseline_pdr * 100).toFixed(1)}%</td>
+                          <td className="mono">{(s.candidate_pdr * 100).toFixed(1)}%</td>
+                          <td className="mono">{(s.baseline_stability * 100).toFixed(1)}%</td>
+                          <td className="mono">{(s.candidate_stability * 100).toFixed(1)}%</td>
+                          <td className="mono">{s.baseline_failures_caught}</td>
+                          <td className="mono">
+                            {s.spoof_blocked === null ? "—" : s.spoof_blocked ? "YES" : "NO"}
+                          </td>
+                          <td>
+                            <span className={`t2-pill ${s.status === "PASS" ? "t2-pill--ok" : "t2-pill--warn"}`}>
+                              {s.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
         </>
       )}
     </div>

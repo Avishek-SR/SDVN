@@ -1026,6 +1026,7 @@ export default function MapPage({
               selected={selected}
               onSelect={onSelect}
               simulationTime={simulationTime}
+              apiUrl={apiUrl}
               theme={theme}
             />
           ) : activeMode === "split" ? (

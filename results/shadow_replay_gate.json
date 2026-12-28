@@ -1,0 +1,77 @@
+{
+  "generated_at": "2026-12-28T15:40:19.002431+00:00",
+  "model_version": "dqn-v2-twin-gate",
+  "scenarios_total": 5,
+  "scenarios_passed": 5,
+  "verdict": "PROMOTE",
+  "avg_pdr_delta": -0.0003,
+  "avg_stability_delta": 0.0161,
+  "total_failures_caught": 1,
+  "scenarios": [
+    {
+      "scenario": "Sudden Gridlock Braking",
+      "description": "14-car platoon slams brakes from 11 m/s to standstill",
+      "baseline_pdr": 0.71,
+      "candidate_pdr": 0.71,
+      "pdr_delta": 0.0,
+      "baseline_stability": 0.9225,
+      "candidate_stability": 0.9225,
+      "stability_delta": 0.0,
+      "baseline_failures_caught": 0,
+      "spoof_blocked": null,
+      "status": "PASS"
+    },
+    {
+      "scenario": "Oncoming High-Speed Plume",
+      "description": "Opposite-direction 28 m/s closing rate stress test",
+      "baseline_pdr": 0.7065,
+      "candidate_pdr": 0.7079,
+      "pdr_delta": 0.0014,
+      "baseline_stability": 0.6168,
+      "candidate_stability": 0.6591,
+      "stability_delta": 0.0423,
+      "baseline_failures_caught": 0,
+      "spoof_blocked": null,
+      "status": "PASS"
+    },
+    {
+      "scenario": "RSU-01 Blackout Failover",
+      "description": "Primary RSU drops offline at t=3s; multi-hop V2V reroute",
+      "baseline_pdr": 0.7066,
+      "candidate_pdr": 0.7069,
+      "pdr_delta": 0.0003,
+      "baseline_stability": 0.8345,
+      "candidate_stability": 0.8387,
+      "stability_delta": 0.0042,
+      "baseline_failures_caught": 1,
+      "spoof_blocked": null,
+      "status": "PASS"
+    },
+    {
+      "scenario": "GPS Spoof Ghost Attack",
+      "description": "Malicious relay teleports +100m off true trajectory",
+      "baseline_pdr": 0.7386,
+      "candidate_pdr": 0.7376,
+      "pdr_delta": -0.001,
+      "baseline_stability": 0.7443,
+      "candidate_stability": 0.7565,
+      "stability_delta": 0.0122,
+      "baseline_failures_caught": 0,
+      "spoof_blocked": true,
+      "status": "PASS"
+    },
+    {
+      "scenario": "Sybil / Jamming Flood",
+      "description": "Abnormal >14 Hz beacon flood injected at relay s4",
+      "baseline_pdr": 0.738,
+      "candidate_pdr": 0.736,
+      "pdr_delta": -0.002,
+      "baseline_stability": 0.7351,
+      "candidate_stability": 0.7569,
+      "stability_delta": 0.0218,
+      "baseline_failures_caught": 0,
+      "spoof_blocked": true,
+      "status": "PASS"
+    }
+  ]
+}

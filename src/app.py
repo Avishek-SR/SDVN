@@ -40,6 +40,7 @@ try:
     from src.sdn_controller import SDNFlowController
     from src.security_monitor import ZeroTrustBeaconMonitor
     from src.scalability_profiler import ScalabilityProfiler
+    from src.shadow_replay import run_shadow_replay_gate
 except ImportError:
     from qos_pipeline import QoSPipeline, rotate_csv_if_needed, save_link_qos_history
     from hmm_predictor import (
@@ -58,6 +59,7 @@ except ImportError:
     from sdn_controller import SDNFlowController
     from security_monitor import ZeroTrustBeaconMonitor
     from scalability_profiler import ScalabilityProfiler
+    from shadow_replay import run_shadow_replay_gate
 
 
 # --------------------------------------------------
@@ -106,6 +108,7 @@ LSTM_MODEL_FILE = MODELS_DIR / "lstm_mobility_model.json"
 DQN_MODEL_FILE = MODELS_DIR / "dqn_router_model.json"
 BENCHMARK_FILE = RESULTS_DIR / "sdvn_benchmark.json"
 SCALABILITY_BENCHMARK_FILE = RESULTS_DIR / "scalability_benchmark.json"
+SHADOW_GATE_FILE = RESULTS_DIR / "shadow_replay_gate.json"
 SNAPSHOT_HISTORY_LIMIT = 120
 RSU_COUNT = 10
 RSU_COVERAGE_RADIUS_METERS = 350.0
@@ -243,6 +246,7 @@ sdn_signal_cooldowns: dict = {}
 sdn_vehicle_reroute_cooldowns: dict = {}
 sdn_vehicle_reroutes_total: int = 0
 rsu_uplink_stats: dict = {"packets_sent": 0, "total_bytes": 0, "packet_seq": 0}
+pending_vehicle_reroutes: deque = deque(maxlen=40)
 
 # Log of the last SDN decisions for the dashboard.
 SDN_LOG_LIMIT = 100
@@ -1332,10 +1336,44 @@ def run_sdn_controller(
         connection, sim_time, timestamp, tls_to_rsu=tls_to_rsu
     )
 
+    # Drain interactive "Tap-to-Go" 3D destination reroute commands on the SUMO thread
+    tap_decisions = []
+    with state_lock:
+        queued_cmds = list(pending_vehicle_reroutes)
+        pending_vehicle_reroutes.clear()
+    for cmd in queued_cmds:
+        vid = cmd["vehicle_id"]
+        target_edge = cmd["target_edge"]
+        try:
+            active_ids = connection.vehicle.getIDList()
+            if vid in active_ids:
+                connection.vehicle.changeTarget(vid, target_edge)
+                tap_decisions.append({
+                    "road_id": target_edge,
+                    "source_rsu": "3D-TAP-TO-GO",
+                    "category": "TAP_TO_GO_REROUTE",
+                    "congestion_level": "command",
+                    "average_speed": 0.0,
+                    "trigger": f"Interactive 3D click -> edge {target_edge}",
+                    "action": f"vehicle {vid} rerouted to destination edge {target_edge}",
+                    "timestamp": timestamp,
+                })
+        except Exception as exc:
+            tap_decisions.append({
+                "road_id": target_edge,
+                "source_rsu": "3D-TAP-TO-GO",
+                "category": "TAP_TO_GO_FAILED",
+                "congestion_level": "warn",
+                "average_speed": 0.0,
+                "trigger": f"vehicle {vid} -> {target_edge}",
+                "action": f"reroute failed: {exc}",
+                "timestamp": timestamp,
+            })
+
     with state_lock:
         sdn_overrides = new_overrides
         sdn_signal_overrides = sig_overrides
-        for d in decisions + sig_decisions + reroute_decisions:
+        for d in decisions + sig_decisions + reroute_decisions + tap_decisions:
             sdn_log.appendleft(d)
 
 
@@ -1609,6 +1647,7 @@ def start_simulation():
         sdn_signal_overrides.clear()
         sdn_signal_cooldowns.clear()
         sdn_vehicle_reroute_cooldowns.clear()
+        pending_vehicle_reroutes.clear()
         globals()["sdn_vehicle_reroutes_total"] = 0
         rsu_uplink_stats["packets_sent"] = 0
         rsu_uplink_stats["total_bytes"] = 0
@@ -2782,6 +2821,50 @@ def clear_security_attacks(payload: Optional[dict] = None):
     vid = payload.get("vehicle_id") if payload else None
     with state_lock:
         return security_monitor.clear_attacks(vehicle_id=str(vid) if vid else None)
+
+
+@app.post("/api/vehicles/{vehicle_id}/reroute")
+def reroute_vehicle_tap_to_go(vehicle_id: str, payload: dict):
+    """Queue an interactive Tap-to-Go destination edge reroute for a live SUMO vehicle."""
+    target_edge = str(payload.get("target_edge", "")).strip()
+    if not target_edge:
+        raise HTTPException(status_code=400, detail="target_edge is required.")
+    with state_lock:
+        if twin["status"] not in ("running", "paused"):
+            raise HTTPException(status_code=409, detail="Simulation must be running to reroute a vehicle.")
+        if vehicle_id not in twin["vehicles"]:
+            raise HTTPException(status_code=404, detail=f"Vehicle '{vehicle_id}' not found.")
+        pending_vehicle_reroutes.append({
+            "vehicle_id": str(vehicle_id),
+            "target_edge": target_edge,
+            "requested_at": datetime.now(timezone.utc).isoformat(),
+        })
+    return {
+        "message": f"Queued Tap-to-Go reroute for vehicle {vehicle_id} → {target_edge}.",
+        "vehicle_id": str(vehicle_id),
+        "target_edge": target_edge,
+    }
+
+
+@app.get("/api/twin/replay-gate")
+def get_shadow_replay_gate():
+    """Return latest Mini Cloud Twin edge-case shadow replay gate result."""
+    if SHADOW_GATE_FILE.is_file():
+        return json.loads(SHADOW_GATE_FILE.read_text(encoding="utf-8"))
+    return {"verdict": "NOT_RUN", "scenarios": []}
+
+
+@app.post("/api/twin/replay-gate")
+def trigger_shadow_replay_gate():
+    """Run 5 edge-case shadow replay scenarios comparing Candidate vs Baseline policy."""
+    report = run_shadow_replay_gate(
+        hmm_model=hmm_tracker.model,
+        lstm_model=mobility_tracker.model,
+        dqn_model=dqn_router,
+    )
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    SHADOW_GATE_FILE.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return report
 
 
 @app.get("/api/benchmark")
